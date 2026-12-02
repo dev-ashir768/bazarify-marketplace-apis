@@ -1,0 +1,51 @@
+"""Celery app. Separate queues so image work never blocks provider sync (SRS 19)."""
+
+from celery import Celery
+from kombu import Queue  # type: ignore[attr-defined]
+
+import app.models  # noqa: F401 - load every model so FKs across modules resolve
+from app.core.config import get_settings
+
+settings = get_settings()
+
+celery_app = Celery("marketplace", broker=str(settings.redis_url), backend=str(settings.redis_url))
+celery_app.conf.update(
+    task_queues=[Queue(q) for q in ("default", "sync", "images", "search")],  # type: ignore[no-untyped-call]
+    task_default_queue="default",
+    task_routes={
+        "app.modules.providers.*": {"queue": "sync"},
+        "app.modules.catalog.*": {"queue": "sync"},
+        "app.modules.pricing.*": {"queue": "sync"},
+        "app.modules.images.*": {"queue": "images"},
+        "app.modules.search.*": {"queue": "search"},
+    },
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    worker_prefetch_multiplier=1,
+    task_serializer="json",
+    accept_content=["json"],
+    timezone="UTC",
+    beat_schedule={
+        # Checks every provider's schedule and enqueues full/incremental jobs that are due.
+        "schedule-due-syncs": {
+            "task": "app.modules.providers.tasks.schedule_due_syncs",
+            "schedule": 300.0,
+        },
+        # Safety net: normalizes raw products left unconsumed (e.g. after a worker crash).
+        "normalize-pending": {
+            "task": "app.modules.catalog.tasks.normalize_pending",
+            "schedule": 600.0,
+        },
+        # SRS 8.5: expire + LRU-evict the image cache every 6 hours.
+        "image-cache-cleanup": {
+            "task": "app.modules.images.tasks.cleanup_cache",
+            "schedule": 6 * 3600.0,
+        },
+        # Re-check provider image URLs (conditional GET) for changes / expiry.
+        "image-revalidate": {
+            "task": "app.modules.images.tasks.revalidate_images",
+            "schedule": 24 * 3600.0,
+        },
+    },
+)
+celery_app.autodiscover_tasks(["app.modules.providers", "app.modules.catalog", "app.modules.images"])

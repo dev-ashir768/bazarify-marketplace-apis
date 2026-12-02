@@ -1,0 +1,142 @@
+# Bazarify Marketplace API
+
+Multi-provider product aggregation backend. Provider APIs are synced into **our** PostgreSQL by
+background workers; the platform serves customers only from our own DB + OpenSearch.
+
+**Stack:** FastAPI · PostgreSQL 16 · SQLAlchemy 2 (async) · Alembic · Celery + Redis · OpenSearch · Pillow · Docker
+
+## Quick start (local)
+
+```bash
+cp .env.example .env          # then fill SECRET_KEY / DB creds
+make infra                    # postgres, redis, opensearch in docker
+make migrate                  # apply DB migrations
+make dev                      # http://localhost:8000/docs
+```
+
+| Command | What it does |
+|---|---|
+| `make test` | Pytest (uses a separate `<db>_test` database, recreated each run) |
+| `make lint` | Ruff lint + format check + mypy (strict) |
+| `make fmt` | Auto-fix lint and format |
+| `make migration m="add products"` | Autogenerate a migration |
+| `make worker` | Run a Celery worker on all queues |
+
+## Structure
+
+```
+app/
+  main.py            app factory (middleware, routers, error handlers)
+  models.py          registry of all models (for Alembic)
+  core/              config, db, security, logging, exceptions, deps
+  api/v1/
+    public/          customer-facing routers
+    admin/           admin routers (RBAC protected)
+  modules/<name>/    business logic, one folder per domain
+  workers/           Celery app, queues, beat schedule
+migrations/          Alembic
+tests/unit, tests/integration
+docker/              Dockerfile, nginx.conf, dev compose
+docker-compose.yml   production stack for the VPS
+```
+
+### Module convention (every module follows this)
+
+| File | Responsibility |
+|---|---|
+| `models.py` | SQLAlchemy tables |
+| `schemas.py` | Pydantic request/response models |
+| `repository.py` | DB queries only |
+| `service.py` | Business logic; raises `AppError` subclasses, never `HTTPException` |
+| `tasks.py` | Celery tasks |
+
+Routers are thin: parse input → call service → return schema. They never query the DB directly.
+
+### Rules
+- Every new model module must be imported in `app/models.py`.
+- Every schema change ships with an Alembic migration.
+- Provider-specific code lives only in `modules/providers/adapters/<provider>/`.
+- Secrets come from env; never log them (logger redacts known keys).
+
+## Provider sync
+
+```
+Celery beat (every 5 min) -> schedule_due_syncs -> creates jobs that are due -> run_sync_job (queue: sync)
+Admin: POST /api/v1/admin/providers/{id}/sync -> job -> run_sync_job
+run_sync_job: adapter.iter_products() -> per page: hash diff + upsert provider_raw_products -> commit
+              full sync: products not seen are marked is_present=false
+```
+
+- One active job per provider (enforced by a partial unique index); stuck jobs expire automatically.
+- Credentials are Fernet-encrypted (`CREDENTIALS_ENCRYPTION_KEY`) and never returned by the API.
+- HTTP client for adapters (`adapters/http.py`): timeouts, retries with jittered exponential backoff, honours `Retry-After` on 429.
+- `mock` adapter generates fake products for development.
+
+**Adding a provider:** create `app/modules/providers/adapters/<name>/adapter.py` subclassing `ProviderAdapter`,
+decorate with `@register_adapter("<name>")`, import it in `adapters/__init__.py`. No core changes.
+
+**First admin:** `uv run python -m app.cli create-admin you@example.com`
+
+## Catalog (normalization)
+
+After every successful sync, `normalize_provider` turns changed raw products into the catalog:
+
+```
+provider_raw_products --adapter.normalize()--> NormalizedProduct (provider-neutral)
+  -> products / product_variants (canonical)   -> product_offers (provider price + stock)
+  -> price_history / inventory_history (only on change)
+```
+
+- **Duplicate detection** (`catalog/matching.py`): barcode > brand+SKU > brand+title similarity (pg_trgm).
+  `>= MATCH_AUTO_THRESHOLD` (0.9) attaches to the existing product; `>= MATCH_REVIEW_THRESHOLD` (0.6)
+  creates a new product plus a pending match for admin review. Never auto-merges below the threshold.
+- **Marketplace-owned fields**: any product field an admin edits is locked; sync never overwrites it.
+- Products removed by a provider get their offers deactivated (`discontinued`); a product with no
+  active offers becomes `inactive`. Merged products redirect to their target.
+- Every adapter must implement `normalize()` returning `app/modules/providers/normalized.py` models.
+
+## Images
+
+```
+offer image URLs -> product_images (sync_product_images, after normalize)
+  -> process_image (queue: images): secure download -> validate -> inspect quality
+     -> WebP variants (never upscaled) -> VPS cache (image_cache_entries + files)
+GET /api/v1/media/{image_id}/{variant}
+  hit  -> cached WebP (ETag, long browser cache)
+  miss -> queue generation + 302 to the provider URL; broken source -> fallback image
+```
+
+- Provider URLs stay the source of truth; the cache is disposable and regenerates on demand.
+- Only `eager_variants` (small, medium) are generated at ingest; others on first request.
+- Cache keys are content-addressed (`sha256(content, variant, size, quality)`): identical images are
+  stored once, and a changed source or new quality setting automatically produces new keys.
+- Cleanup every 6h: expired entries (sliding TTL), then LRU until under 90% of the size limit.
+- Security: https only, provider `allowed_image_domains` allowlist, public-IP check on every redirect
+  hop, streaming size limit, header-level dimension check before decoding (decompression bombs).
+- Quality statuses: `approved`, `low_resolution`, `blurry`, `invalid`, `inaccessible`, `processing`,
+  `processing_failed`. Near-duplicate photos of the same product are hidden (perceptual hash).
+- Admins change quality/TTL/limits/profiles at runtime: `PUT /api/v1/admin/images/settings`.
+
+## Celery queues
+
+| Queue | Work |
+|---|---|
+| `sync` | provider sync, pricing/inventory |
+| `images` | download, validate, WebP generation (separate worker, memory-capped) |
+| `search` | OpenSearch indexing |
+| `default` | everything else |
+
+## Production (VPS)
+
+```bash
+docker compose up -d --build   # runs migrations, then api, workers, beat, nginx
+```
+
+## Status
+
+- [x] Phase 1: foundation, auth (JWT access/refresh, argon2), RBAC, health/readiness, Docker
+- [x] Phase 2: provider adapter framework, sync engine (full/incremental, scheduled + manual), logs, admin APIs
+- [ ] Phase 2b: real provider adapters (needs each provider's API docs)
+- [x] Phase 3: canonical catalog, variants, offers, price/inventory history, duplicate detection + admin review, catalog APIs
+- [x] Phase 4: image pipeline (secure fetch, validation, quality checks, WebP variants), VPS cache (TTL + LRU), delivery, admin
+- [ ] Phase 5+: search, reviews, ranking, recommendations, analytics, admin

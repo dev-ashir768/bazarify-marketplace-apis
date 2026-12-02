@@ -1,0 +1,107 @@
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+
+from app.core.deps import SessionDep, require_permission
+from app.core.exceptions import NotFoundError
+from app.modules.catalog.models import MatchStatus, ProductStatus
+from app.modules.catalog.repository import CatalogRepository
+from app.modules.catalog.schemas import (
+    AdminProductItem,
+    MatchCandidateDetail,
+    OfferHistoryOut,
+    OfferMappingOut,
+    Page,
+    PricePoint,
+    ProductAdminUpdate,
+    StockPoint,
+)
+from app.modules.catalog.service import CatalogService
+from app.modules.users.models import User
+
+router = APIRouter(prefix="/admin", tags=["admin: catalog"])
+
+CanRead = Annotated[User, Depends(require_permission("catalog:read"))]
+CanManage = Annotated[User, Depends(require_permission("catalog:manage"))]
+Limit = Annotated[int, Query(ge=1, le=200)]
+Offset = Annotated[int, Query(ge=0)]
+
+
+def _svc(session: SessionDep) -> CatalogService:
+    return CatalogService(CatalogRepository(session))
+
+
+@router.get("/products", response_model=Page[AdminProductItem])
+async def list_products(
+    _: CanRead,
+    session: SessionDep,
+    status: ProductStatus | None = None,
+    q: str | None = None,
+    provider_id: uuid.UUID | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> Page[AdminProductItem]:
+    return await _svc(session).list_admin(
+        status=status, q=q, provider_id=provider_id, limit=limit, offset=offset
+    )
+
+
+@router.patch("/products/{product_id}", response_model=AdminProductItem)
+async def update_product(
+    product_id: uuid.UUID, data: ProductAdminUpdate, _: CanManage, session: SessionDep
+) -> AdminProductItem:
+    return await _svc(session).update_admin(product_id, data)
+
+
+@router.get("/product-mappings", response_model=Page[OfferMappingOut])
+async def list_mappings(
+    _: CanRead,
+    session: SessionDep,
+    provider_id: uuid.UUID | None = None,
+    product_id: uuid.UUID | None = None,
+    is_active: bool | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> Page[OfferMappingOut]:
+    rows, total = await CatalogRepository(session).list_offers(
+        provider_id=provider_id, product_id=product_id, is_active=is_active, limit=limit, offset=offset
+    )
+    items = [OfferMappingOut.from_orm_with(o, product_id=pid) for o, pid in rows]
+    return Page(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.get("/offers/{offer_id}/history", response_model=OfferHistoryOut)
+async def offer_history(
+    offer_id: uuid.UUID, _: CanRead, session: SessionDep, limit: Limit = 100
+) -> OfferHistoryOut:
+    repo = CatalogRepository(session)
+    if not await repo.get_offer(offer_id):
+        raise NotFoundError("Offer not found")
+    return OfferHistoryOut(
+        prices=[PricePoint.model_validate(r) for r in await repo.price_history(offer_id, limit)],
+        inventory=[StockPoint.model_validate(r) for r in await repo.inventory_history(offer_id, limit)],
+    )
+
+
+@router.get("/match-candidates", response_model=Page[MatchCandidateDetail])
+async def list_match_candidates(
+    _: CanRead,
+    session: SessionDep,
+    status: MatchStatus | None = MatchStatus.PENDING,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> Page[MatchCandidateDetail]:
+    return await _svc(session).review_candidates(status, limit, offset)
+
+
+@router.post("/match-candidates/{candidate_id}/approve", response_model=MatchCandidateDetail)
+async def approve_match(
+    candidate_id: uuid.UUID, user: CanManage, session: SessionDep
+) -> MatchCandidateDetail:
+    return await _svc(session).approve_candidate(candidate_id, user.id)
+
+
+@router.post("/match-candidates/{candidate_id}/reject", response_model=MatchCandidateDetail)
+async def reject_match(candidate_id: uuid.UUID, user: CanManage, session: SessionDep) -> MatchCandidateDetail:
+    return await _svc(session).reject_candidate(candidate_id, user.id)

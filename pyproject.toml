@@ -1,0 +1,67 @@
+[project]
+name = "marketplace-apis"
+version = "0.1.0"
+description = "Bazarify multi-provider marketplace API"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1",
+    "argon2-cffi>=25.1.0",
+    "asyncpg>=0.32.0",
+    "celery[redis]>=5.7.0",
+    "cryptography>=51.0.0",
+    "fastapi>=0.165.0",
+    "gunicorn>=27.0.1",
+    "httpx>=0.29.0",
+    "opensearch-py>=3.2.0",
+    "pillow>=13.0.0",
+    "pydantic[email]>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "pyjwt>=2.15.1",
+    "python-multipart>=0.0.34",
+    "redis>=8.2.0",
+    "slowapi>=0.1.10",
+    "sqlalchemy[asyncio]>=2.1.9",
+    "structlog>=26.1.0",
+    "tenacity>=9.2.1",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "python-dotenv>=1.2.4",
+    "ruff>=0.17.6",
+    "testcontainers>=4.15.0",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC", "RUF"]
+ignore = ["S101", "S105"]  # S105: false positives on "token_type"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S311"]  # deterministic pseudo-random test images
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["celery.*", "kombu.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]

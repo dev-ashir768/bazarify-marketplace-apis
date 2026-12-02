@@ -1,0 +1,66 @@
+# Production stack for the VPS. Requires a filled-in .env next to this file.
+x-app: &app
+  build: { context: ., dockerfile: docker/Dockerfile }
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    REDIS_URL: redis://redis:6379/0
+    OPENSEARCH_URL: http://opensearch:9200
+  volumes: [image-cache:/data/image-cache]
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  restart: unless-stopped
+
+services:
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+  api:
+    <<: *app
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+  worker-sync:
+    <<: *app
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "sync,default,search", "-c", "4", "-n", "sync@%h"]
+  worker-images:
+    <<: *app
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "images", "-c", "2", "-n", "images@%h", "--max-memory-per-child", "500000"]
+  beat:
+    <<: *app
+    command: ["celery", "-A", "app.workers.celery_app", "beat"]
+  postgres:
+    image: postgres:16
+    env_file: .env
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 10s
+    restart: unless-stopped
+  redis:
+    image: redis:7
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 10s }
+    restart: unless-stopped
+  opensearch:
+    image: opensearchproject/opensearch:2.17.1
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+    volumes: [osdata:/usr/share/opensearch/data]
+    restart: unless-stopped
+  nginx:
+    image: nginx:1.27-alpine
+    volumes: [./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro]
+    ports: ["80:80"]
+    depends_on: [api]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  osdata:
+  image-cache:

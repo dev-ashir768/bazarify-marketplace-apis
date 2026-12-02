@@ -1,0 +1,282 @@
+"""Phase 4: product images -> secure fetch -> WebP variants -> VPS cache -> delivery + admin."""
+
+import uuid
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import func, select, update
+
+from app.modules.images import fetcher
+from app.modules.images.cache import ImageCache
+from app.modules.images.models import ImageCacheEntry, ProcessingStatus, ProductImage, QualityStatus
+from app.modules.images.service import ImagePipeline, sync_product_images
+from app.modules.images.settings import ImageSettingsUpdate, load_image_settings, update_image_settings
+from app.modules.images.storage.local_fs import LocalFSStorage
+from tests.images_helpers import jpeg
+from tests.integration.test_catalog import _products_for, _sync_and_normalize
+
+API = "/api/v1"
+
+
+class FakeCDN:
+    """Serves deterministic JPEGs for picsum.photos URLs; can be switched to fail or change."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.mode = "ok"  # ok | changed | missing
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        self.calls += 1
+        if self.mode == "missing":
+            return httpx.Response(404)
+        seed = sum(req.url.path.encode()) + (999 if self.mode == "changed" else 0)
+        return httpx.Response(200, content=jpeg(800, 800, seed), headers={"content-type": "image/jpeg"})
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    async def _public(host: str, port: int) -> None:
+        return None
+
+    monkeypatch.setattr(fetcher, "_check_public_ip", _public)  # no real DNS in tests
+    storage = LocalFSStorage(tmp_path)
+    for mod in ("app.api.v1.public.media", "app.api.v1.admin.images"):
+        monkeypatch.setattr(f"{mod}.get_storage", lambda: storage)
+    sent: list[tuple[str, Any, Any]] = []
+
+    def _send_task(name: str, args: Any = None, kwargs: Any = None, **_: Any) -> Any:
+        sent.append((name, args, kwargs))
+        return type("R", (), {"id": "test-task"})()
+
+    monkeypatch.setattr("app.workers.celery_app.celery_app.send_task", _send_task)
+    return {"storage": storage, "cdn": FakeCDN(), "sent": sent}
+
+
+async def _product_with_images(sm: Any, seed: int, *, domains: list[str] | None = None) -> uuid.UUID:
+    from app.modules.providers.repository import ProviderRepository
+    from app.modules.providers.schemas import ProviderCreate
+    from app.modules.providers.service import ProviderService
+
+    async with sm() as s:
+        svc = ProviderService(ProviderRepository(s))
+        p = await svc.create(
+            ProviderCreate(
+                code=f"img_{uuid.uuid4().hex[:8]}",
+                name="Img",
+                adapter_key="mock",
+                allowed_image_domains=["picsum.photos"] if domains is None else domains,
+            )
+        )
+        await svc.set_credentials(p.id, {"product_count": 1, "catalog_seed": seed, "id_prefix": "I"})
+        await s.commit()
+    await _sync_and_normalize(sm, p.id)
+    product = (await _products_for(sm, p.id))[0]
+    async with sm() as s:
+        await sync_product_images(s, [product.id])
+        await s.commit()
+    return product.id
+
+
+async def _process(sm: Any, env: dict[str, Any], product_id: uuid.UUID, **kw: Any) -> ProductImage:
+    async with sm() as s:
+        img = await s.scalar(select(ProductImage).where(ProductImage.product_id == product_id))
+        assert img is not None
+        pipe = ImagePipeline(s, env["storage"], await load_image_settings(s), httpx.MockTransport(env["cdn"]))
+        out = await pipe.process(img.id, **kw)
+        await s.commit()
+        assert out is not None
+        return out
+
+
+async def test_pipeline_generates_variants_and_reuses_cache(sessionmaker: Any, env: dict[str, Any]) -> None:
+    pid = await _product_with_images(sessionmaker, 700_001)
+    img = await _process(sessionmaker, env, pid)
+    assert img.processing_status == ProcessingStatus.DONE
+    assert img.quality_status == QualityStatus.APPROVED
+    assert (img.original_width, img.original_height, img.original_format) == (800, 800, "JPEG")
+    assert set(img.available_variants) == {"thumbnail", "small", "medium", "large"}  # 800px: no upscale
+    assert env["cdn"].calls == 1
+
+    async with sessionmaker() as s:
+        entries = list(
+            await s.scalars(select(ImageCacheEntry).where(ImageCacheEntry.content_hash == img.content_hash))
+        )
+    assert {e.variant for e in entries} == {"small", "medium"}  # eager variants only
+    assert all(env["storage"].local_path(e.key).is_file() for e in entries)
+
+    # Cached and valid -> no download, no processing.
+    await _process(sessionmaker, env, pid)
+    assert env["cdn"].calls == 1
+
+    # On-demand variant renders just that one.
+    await _process(sessionmaker, env, pid, variants=["large"])
+    async with sessionmaker() as s:
+        n = await s.scalar(select(func.count()).where(ImageCacheEntry.content_hash == img.content_hash))
+    assert n == 3
+
+
+async def test_source_change_invalidates_old_cache(sessionmaker: Any, env: dict[str, Any]) -> None:
+    pid = await _product_with_images(sessionmaker, 700_002)
+    first = await _process(sessionmaker, env, pid)
+    env["cdn"].mode = "changed"
+    second = await _process(sessionmaker, env, pid, force=True)
+    assert second.content_hash != first.content_hash
+    async with sessionmaker() as s:
+        stale = await s.scalar(select(func.count()).where(ImageCacheEntry.content_hash == first.content_hash))
+    assert stale == 0
+
+
+async def test_inaccessible_and_blocked_images(
+    sessionmaker: Any, env: dict[str, Any], client: AsyncClient
+) -> None:
+    pid = await _product_with_images(sessionmaker, 700_003)
+    env["cdn"].mode = "missing"
+    img = await _process(sessionmaker, env, pid)
+    assert img.quality_status == QualityStatus.INACCESSIBLE and "404" in (img.error_message or "")
+    # Broken image -> neutral fallback, never a redirect to a dead URL.
+    r = await client.get(f"{API}/media/{img.id}/medium")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/webp"
+
+    blocked_pid = await _product_with_images(sessionmaker, 700_004, domains=[])  # no approved domains
+    env["cdn"].mode = "ok"
+    calls = env["cdn"].calls
+    blocked = await _process(sessionmaker, env, blocked_pid)
+    assert blocked.quality_status == QualityStatus.INACCESSIBLE
+    assert env["cdn"].calls == calls  # never contacted
+
+
+async def test_media_delivery_hit_miss_and_etag(
+    sessionmaker: Any, env: dict[str, Any], client: AsyncClient
+) -> None:
+    pid = await _product_with_images(sessionmaker, 700_005)
+    img = await _process(sessionmaker, env, pid)
+
+    hit = await client.get(f"{API}/media/{img.id}/medium")
+    assert hit.status_code == 200 and hit.headers["content-type"] == "image/webp"
+    assert "max-age" in hit.headers["cache-control"]
+    assert str(env["storage"].root) not in hit.text  # no internal paths leak
+
+    not_modified = await client.get(
+        f"{API}/media/{img.id}/medium", headers={"If-None-Match": hit.headers["etag"]}
+    )
+    assert not_modified.status_code == 304
+
+    # zoom > source: falls back to largest supported (large) -> not cached yet -> provider redirect + job.
+    miss = await client.get(f"{API}/media/{img.id}/zoom", follow_redirects=False)
+    assert miss.status_code == 302 and miss.headers["location"].startswith("https://picsum.photos/")
+    assert any(n.endswith("process_image") and kw == {"variants": ["large"]} for n, _, kw in env["sent"])
+
+    meta = (await client.get(f"{API}/media/{img.id}/metadata")).json()
+    assert meta["width"] == 800 and "zoom" not in meta["variants"]
+
+    assert (await client.get(f"{API}/media/{img.id}/../../etc")).status_code == 404
+    assert (await client.get(f"{API}/media/{img.id}/original")).status_code == 404
+
+    detail = (await client.get(f"{API}/products/{pid}")).json()
+    assert detail["images"][0]["id"] == str(img.id)
+    assert detail["image_url"].endswith(f"/media/{img.id}/medium")
+
+
+async def test_cache_ttl_and_lru_cleanup(sessionmaker: Any, env: dict[str, Any]) -> None:
+    pid1 = await _product_with_images(sessionmaker, 700_006)
+    pid2 = await _product_with_images(sessionmaker, 700_007)
+    img1 = await _process(sessionmaker, env, pid1)
+    img2 = await _process(sessionmaker, env, pid2)
+
+    async with sessionmaker() as s:
+        # img1 expired -> removed by TTL.
+        await s.execute(
+            update(ImageCacheEntry)
+            .where(ImageCacheEntry.content_hash == img1.content_hash)
+            .values(expires_at=func.now() - timedelta(seconds=1))
+        )
+        await s.commit()
+        settings = await load_image_settings(s)
+        result = await ImageCache(s, env["storage"], settings).cleanup()
+        await s.commit()
+        assert result.expired_removed >= 2
+        assert (
+            await s.scalar(select(func.count()).where(ImageCacheEntry.content_hash == img1.content_hash)) == 0
+        )
+
+        # Tiny limit -> LRU evicts until under 90%.
+        tiny = settings.model_copy(update={"cache_max_gb": 1e-9})
+        result = await ImageCache(s, env["storage"], tiny).cleanup()
+        await s.commit()
+        assert result.lru_removed >= 1
+        assert (
+            await s.scalar(select(func.count()).where(ImageCacheEntry.content_hash == img2.content_hash)) == 0
+        )
+
+    # Cache cleared -> regenerated from the provider URL on next processing.
+    again = await _process(sessionmaker, env, pid2)
+    async with sessionmaker() as s:
+        assert (
+            await s.scalar(select(func.count()).where(ImageCacheEntry.content_hash == again.content_hash))
+            == 2
+        )
+
+
+async def test_admin_image_endpoints(
+    sessionmaker: Any, env: dict[str, Any], client: AsyncClient, admin_headers: dict[str, str]
+) -> None:
+    pid = await _product_with_images(sessionmaker, 700_008)
+    img = await _process(sessionmaker, env, pid)
+    h = admin_headers
+
+    listed = (await client.get(f"{API}/admin/images", params={"product_id": str(pid)}, headers=h)).json()
+    assert listed["total"] == 1 and listed["items"][0]["provider_image_url"].startswith("https://")
+
+    stats = (await client.get(f"{API}/admin/images/cache/stats", headers=h)).json()
+    assert stats["entries"] >= 2 and stats["usage_bytes"] > 0
+
+    s1 = (await client.get(f"{API}/admin/images/settings", headers=h)).json()
+    assert s1["webp_quality"] == 85
+    s2 = await client.put(f"{API}/admin/images/settings", headers=h, json={"webp_quality": 70})
+    assert s2.status_code == 200 and s2.json()["webp_quality"] == 70
+    bad = await client.put(f"{API}/admin/images/settings", headers=h, json={"eager_variants": ["nope"]})
+    assert bad.status_code == 400
+    await client.put(f"{API}/admin/images/settings", headers=h, json={"webp_quality": 85})
+
+    prim = await client.patch(
+        f"{API}/admin/images/{img.id}", headers=h, json={"is_primary": True, "alt_text": "Front"}
+    )
+    assert prim.json()["is_primary"] is True and prim.json()["alt_text"] == "Front"
+
+    order = await client.put(
+        f"{API}/admin/products/{pid}/images/order", headers=h, json={"image_ids": [str(img.id)]}
+    )
+    assert order.status_code == 200
+    wrong = await client.put(
+        f"{API}/admin/products/{pid}/images/order", headers=h, json={"image_ids": [str(uuid.uuid4())]}
+    )
+    assert wrong.status_code == 400
+
+    re = await client.post(f"{API}/admin/images/{img.id}/reprocess", headers=h)
+    assert re.status_code == 202
+    cl = await client.post(f"{API}/admin/images/cache/cleanup", headers=h, json={"clear_all": False})
+    assert cl.status_code == 202
+    names = [n for n, _, _ in env["sent"]]
+    assert any(n.endswith("process_image") for n in names) and any(n.endswith("cleanup_cache") for n in names)
+
+
+async def test_settings_change_creates_new_cache_keys(sessionmaker: Any, env: dict[str, Any]) -> None:
+    pid = await _product_with_images(sessionmaker, 700_009)
+    img = await _process(sessionmaker, env, pid)
+    async with sessionmaker() as s:
+        await update_image_settings(s, ImageSettingsUpdate(webp_quality=60))
+        await s.commit()
+    try:
+        await _process(sessionmaker, env, pid)  # old-quality files no longer match -> re-render
+        assert env["cdn"].calls == 2
+        async with sessionmaker() as s:
+            n = await s.scalar(select(func.count()).where(ImageCacheEntry.content_hash == img.content_hash))
+        assert n == 4  # 2 variants x 2 quality settings; old ones age out via TTL
+    finally:
+        async with sessionmaker() as s:
+            await update_image_settings(s, ImageSettingsUpdate(webp_quality=85))
+            await s.commit()

@@ -1,0 +1,11 @@
+"""Model registry: import every module's models so Alembic sees full metadata."""
+
+from app.core.db import Base
+from app.modules.catalog import models as catalog_models  # noqa: F401
+from app.modules.images import models as images_models  # noqa: F401
+from app.modules.pricing import models as pricing_models  # noqa: F401
+from app.modules.providers import models as providers_models  # noqa: F401
+from app.modules.system import models as system_models  # noqa: F401
+from app.modules.users import models as users_models  # noqa: F401
+
+__all__ = ["Base"]
