@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1.admin import access as admin_access
 from app.api.v1.admin import analytics as admin_analytics
+from app.api.v1.admin import backups as admin_backups
 from app.api.v1.admin import catalog as admin_catalog
 from app.api.v1.admin import images as admin_images
 from app.api.v1.admin import providers as admin_providers
@@ -29,3 +30,5 @@ api_router.include_router(admin_ranking.router)
 api_router.include_router(admin_analytics.router)
 api_router.include_router(admin_access.router)
 api_router.include_router(admin_system.router)
+api_router.include_router(admin_backups.admin_router)
+api_router.include_router(admin_backups.public_router)

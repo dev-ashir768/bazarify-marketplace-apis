@@ -6,6 +6,8 @@ x-app: &app
     DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     REDIS_URL: redis://redis:6379/0
     OPENSEARCH_URL: http://opensearch:9200
+    PUBLIC_API_URL: https://${API_DOMAIN:-api.bazarify.app}
+    BACKUPS_DIR: /backups
   # image-cache: disposable cache. review-images: customer uploads (back these up).
   volumes: [image-cache:/data/image-cache, review-images:/data/review-images]
   depends_on:
@@ -20,6 +22,11 @@ services:
     restart: "no"
   api:
     <<: *app
+    # + backups: admins list them, request one now, and download a zip via a one-time link.
+    volumes:
+      - image-cache:/data/image-cache
+      - review-images:/data/review-images
+      - ${BACKUP_DIR:-backups}:/backups
     depends_on:
       migrate: { condition: service_completed_successfully }
     healthcheck:
@@ -72,10 +79,22 @@ services:
       postgres: { condition: service_healthy }
     restart: unless-stopped
   nginx:
-    image: nginx:1.27-alpine
-    volumes: [./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro]
-    ports: ["${HTTP_PORT:-80}:80"]
+    build: { context: docker/nginx }
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-api.bazarify.app}
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot-www:/var/www/certbot
     depends_on: [api]
+    restart: unless-stopped
+  # Renews Let's Encrypt certificates (first issuance: docker/init-letsencrypt.sh).
+  certbot:
+    image: certbot/certbot:v3.1.0
+    entrypoint: ["sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done"]
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot-www:/var/www/certbot
     restart: unless-stopped
 
 volumes:
@@ -84,3 +103,5 @@ volumes:
   image-cache:
   review-images:
   backups:
+  letsencrypt:
+  certbot-www:

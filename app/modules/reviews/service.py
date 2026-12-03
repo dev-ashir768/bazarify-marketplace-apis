@@ -71,7 +71,8 @@ async def verify_purchase(session: AsyncSession, user_id: uuid.UUID, product_id:
 
 
 def review_image_url(image_id: uuid.UUID) -> str:
-    return f"{get_settings().api_v1_prefix}/reviews/images/{image_id}"
+    s = get_settings()
+    return s.api_url(f"{s.api_v1_prefix}/reviews/images/{image_id}")
 
 
 class ReviewService:

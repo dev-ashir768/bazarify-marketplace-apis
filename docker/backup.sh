@@ -61,11 +61,29 @@ if [ "${1:-}" = "now" ]; then
     exit 0
 fi
 
-log "scheduled daily at $AT UTC (keep $KEEP_DAILY daily, $KEEP_WEEKLY weekly)"
+next_run() {
+    n=$(date -u -d "today $AT" +%s)
+    [ "$n" -le "$(date -u +%s)" ] && n=$(date -u -d "tomorrow $AT" +%s)
+    echo "$n"
+}
+
+# Every 30 s: run when the daily time arrives, or when an admin asked for a backup
+# (POST /api/v1/admin/backups drops a file into /backups/.requests).
+log "scheduled daily at $AT UTC (keep $KEEP_DAILY daily, $KEEP_WEEKLY weekly); on-demand requests polled every 30s"
+mkdir -p "$BACKUP_DIR/.requests" "$BACKUP_DIR/.downloads"
+# The API runs as a non-root user (uid 1001 in docker/Dockerfile): it writes backup requests and
+# builds download zips here. Backups themselves stay root-owned and read-only to it.
+chown "${APP_UID:-1001}" "$BACKUP_DIR/.requests" "$BACKUP_DIR/.downloads"
+next=$(next_run)
 while true; do
-    now=$(date -u +%s)
-    next=$(date -u -d "today $AT" +%s)
-    [ "$next" -le "$now" ] && next=$(date -u -d "tomorrow $AT" +%s)
-    sleep $((next - now))
-    run_backup || log "FAILED (will retry at next schedule)"
+    requested=$(find "$BACKUP_DIR/.requests" -name '*.req' | head -n 1)
+    if [ -n "$requested" ] || [ "$(date -u +%s)" -ge "$next" ]; then
+        find "$BACKUP_DIR/.requests" -name '*.req' -delete  # one backup serves all pending requests
+        [ -n "$requested" ] && log "on-demand backup requested"
+        run_backup || log "FAILED (will retry at next schedule or request)"
+        next=$(next_run)
+    fi
+    # Download zips are a convenience copy: drop them after a day.
+    find "$BACKUP_DIR/.downloads" -name '*.zip' -mmin +1440 -delete
+    sleep 30
 done

@@ -223,23 +223,31 @@ Admin: /admin/ranking-rules, /admin/products/{id}/ranking (explain), /admin/rank
 
 ## Production (VPS)
 
+Domains: website `bazarify.app`, portal `portal.bazarify.app`, API `api.bazarify.app`.
+
 ```bash
-cp .env.example .env    # set APP_ENV=production, fresh SECRET_KEY + CREDENTIALS_ENCRYPTION_KEY,
-                        # POSTGRES_USER/PASSWORD/DB, HTTP_PORT (default 80)
-docker compose up -d --build          # migrate -> api, worker-sync, worker-images, beat, nginx
+cp .env.example .env      # APP_ENV=production, fresh SECRET_KEY + CREDENTIALS_ENCRYPTION_KEY,
+                          # POSTGRES_*, API_DOMAIN, LETSENCRYPT_EMAIL, production CORS_ORIGINS
+docker compose up -d --build                  # nginx starts with a temporary certificate
+sh docker/init-letsencrypt.sh                 # once, after DNS api.bazarify.app -> VPS IP
 echo "$ADMIN_PASSWORD" | docker compose exec -T api python -m app.cli create-admin you@example.com --password-stdin
-curl localhost/ready                  # {"status":"ok","database":"up","redis":"up","search":"up"}
+curl https://api.bazarify.app/ready           # {"status":"ok","database":"up","redis":"up","search":"up"}
 ```
 
-Verified end to end with this exact stack: migrations, admin bootstrap, provider sync on the
-sync worker, image processing on the images worker, search, WebP delivery through nginx,
-analytics, audit logging, rate limits, and redeploying the API without restarting nginx.
+- **HTTPS**: Let's Encrypt via `certbot` (renews every 12h, nginx reloads every 12h). HTTP -> HTTPS
+  redirect, HTTP/2, HSTS and security headers. Requests for any other host name are dropped
+  (unknown host on :80, TLS handshake rejected for unknown SNI). `LETSENCRYPT_STAGING=1` tests
+  issuance without hitting rate limits.
+- **CORS**: only the origins in `CORS_ORIGINS` (website + portal) may call the API from browsers.
+- **URLs**: `PUBLIC_API_URL` (set automatically to `https://$API_DOMAIN` in compose) makes image and
+  download URLs absolute, since the website and portal are on other domains.
+- Nginx overwrites `X-Forwarded-For` with the real client IP (no spoofing) and resolves the API
+  per request (API redeploys never need an nginx restart).
+- After changing `docker/backup.sh`, recreate the service: `docker compose up -d --force-recreate backup`.
 
-- `ENV_FILE=/path/to/env` selects another env file (e.g. staging) without editing compose.
-- Nginx overwrites `X-Forwarded-For` with the real client IP (no spoofing); the API trusts it
-  because it is only reachable through nginx on the internal network.
-- Back up the `pgdata` and `review-images` volumes. `image-cache` and `osdata` are rebuildable
-  (cache regenerates; `POST /api/v1/admin/search/reindex` rebuilds search).
+Verified end to end with this exact stack: migrations, admin bootstrap, HTTPS + redirects + host
+filtering, CORS, provider sync on the sync worker, image processing on the images worker, search,
+WebP delivery, analytics, audit logging, rate limits, backup-now and zip download.
 
 ## Backups
 
@@ -248,8 +256,15 @@ compressed `pg_dump` + the review-image volume, verified (`pg_restore --list`, S
 published atomically. Keeps `BACKUP_KEEP_DAILY` (7) daily and `BACKUP_KEEP_WEEKLY` (4) Sunday
 copies (hard-linked). Each run appears in `GET /admin/system/health` -> `jobs.last_runs.backup`.
 
+**Download from the admin panel**: `POST /admin/backups` (backup now, ready in ~30 s) ->
+`POST /admin/backups/download-link {"name": "daily/<timestamp>"}` -> open the returned
+`https://api.bazarify.app/api/v1/backups/download?token=...` in a browser to download a zip
+(`db.dump`, `review-images.tgz`, `SHA256SUMS`, restore `README.txt`). The link works **once** and
+expires after 10 minutes; requires the `backups:manage` permission; every download is audited.
+The zip contains all customer accounts (hashed passwords) - store it securely.
+
 ```bash
-docker compose exec backup sh /usr/local/bin/backup.sh now          # ad-hoc backup
+docker compose exec backup sh /usr/local/bin/backup.sh now          # ad-hoc backup (server)
 docker compose exec backup ls /backups/daily                         # list
 docker compose stop api worker-sync worker-images beat               # restore (destructive):
 docker compose run --rm -e CONFIRM=yes backup sh /usr/local/bin/restore.sh daily/<timestamp>
@@ -257,8 +272,7 @@ docker compose up -d && curl -X POST .../api/v1/admin/search/reindex  # then reb
 ```
 
 Restore was drill-tested (delete/alter data -> restore -> data and review photos back).
-**Set `BACKUP_DIR` to a host path and copy it off the VPS** (rsync/rclone) - a backup on the same
-disk doesn't survive losing the VPS.
+Backups live on the VPS (`BACKUP_DIR`); download a zip regularly so a copy exists off the server.
 
 ## Monitoring
 

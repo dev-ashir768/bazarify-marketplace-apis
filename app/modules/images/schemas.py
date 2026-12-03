@@ -9,8 +9,9 @@ from app.modules.images.models import ProcessingStatus, ProductImage, QualitySta
 
 
 def media_url(image_id: uuid.UUID, variant: str) -> str:
-    """Public, path-only URL. Internal filesystem paths are never exposed (SRS 8.9)."""
-    return f"{get_settings().api_v1_prefix}/media/{image_id}/{variant}"
+    """Public image URL (absolute when PUBLIC_API_URL is set). Internal paths are never exposed."""
+    s = get_settings()
+    return s.api_url(f"{s.api_v1_prefix}/media/{image_id}/{variant}")
 
 
 class ImageOut(BaseModel):

@@ -83,8 +83,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build production image
-        run: docker build -f docker/Dockerfile -t marketplace-api:ci .
+      - name: Build production images
+        run: |
+          docker build -f docker/Dockerfile -t marketplace-api:ci .
+          docker build -t marketplace-nginx:ci docker/nginx
       - name: Validate compose with a sample env
         run: |
           cp .env.example ci.env
@@ -95,5 +97,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sh -n docker/backup.sh && sh -n docker/restore.sh
-      - run: shellcheck --shell=sh --severity=warning docker/backup.sh docker/restore.sh
+      - run: for f in docker/*.sh docker/nginx/*.sh; do sh -n "$f"; done
+      - run: shellcheck --shell=sh --severity=warning docker/*.sh docker/nginx/*.sh

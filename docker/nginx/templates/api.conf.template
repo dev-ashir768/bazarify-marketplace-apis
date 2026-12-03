@@ -1,0 +1,74 @@
+# Rendered at container start: ${API_DOMAIN} comes from the environment (nginx envsubst).
+
+# Docker DNS, resolved per request: redeploying the API container (new IP) never strands nginx.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+limit_req_zone $binary_remote_addr zone=perip:10m rate=30r/s;
+
+# --- HTTP: only the Let's Encrypt challenge and a redirect to HTTPS --------------------------
+server {
+    listen 80;
+    server_name ${API_DOMAIN};
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# Requests for any other host name (IP scanners, wrong DNS) get no response at all.
+server {
+    listen 80 default_server;
+    server_name _;
+    return 444;
+}
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+}
+
+# --- HTTPS API -----------------------------------------------------------------------------------
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${API_DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${API_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${API_DOMAIN}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    client_max_body_size 10m;
+    gzip on;
+    gzip_types application/json text/plain;
+    limit_req zone=perip burst=60 nodelay;  # coarse flood guard; fine-grained limits live in the API
+
+    set $api_upstream http://api:8000;
+
+    # Nginx is the edge: overwrite (never append) X-Forwarded-For so clients can't spoof their IP.
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+
+    # Backup downloads can be large: stream straight through, no buffering, long timeout.
+    location /api/v1/backups/download {
+        proxy_pass $api_upstream;
+        proxy_buffering off;
+        proxy_read_timeout 900s;
+    }
+
+    location / {
+        proxy_pass $api_upstream;
+        proxy_read_timeout 60s;
+    }
+}

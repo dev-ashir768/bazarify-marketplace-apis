@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     debug: bool = False
     api_v1_prefix: str = "/api/v1"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    # Public base URL of this API, e.g. https://api.bazarify.app. Used for URLs the API hands out
+    # (images, download links): the website and portal live on other domains, so relative paths
+    # would resolve against the wrong host. Empty = relative URLs (local development).
+    public_api_url: str = ""
+    # Backups written by the `backup` service (mounted read/write into the API for downloads).
+    backups_dir: str = "./var/backups"
 
     # Security
     secret_key: SecretStr
@@ -72,6 +78,10 @@ class Settings(BaseSettings):
     # Only for local development against http:// test servers. Never enable in production.
     image_allow_http: bool = False
     image_allow_private_ips: bool = False
+
+    def api_url(self, path: str) -> str:
+        """Absolute public URL for an API path ("/api/v1/...")."""
+        return f"{self.public_api_url.rstrip('/')}{path}"
 
     @property
     def is_production(self) -> bool:
