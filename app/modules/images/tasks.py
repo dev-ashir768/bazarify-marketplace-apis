@@ -17,6 +17,7 @@ from app.modules.images.service import ImagePipeline, sync_product_images
 from app.modules.images.settings import load_image_settings
 from app.modules.images.storage.local_fs import get_storage
 from app.workers.celery_app import celery_app
+from app.workers.dispatch import enqueue_search_index
 
 PREFIX = "app.modules.images.tasks."
 REVALIDATE_AFTER_DAYS = 7
@@ -54,12 +55,17 @@ def process_image(
         return "locked"  # another worker is on it; idempotent anyway
     try:
 
-        async def _go(s: Any) -> str:
+        async def _go(s: Any) -> tuple[str, uuid.UUID | None]:
             pipeline = ImagePipeline(s, get_storage(), await load_image_settings(s))
             img = await pipeline.process(uuid.UUID(image_id), variants, revalidate=revalidate, force=force)
-            return img.quality_status.value if img else "missing"
+            if img is None:
+                return "missing", None
+            return img.quality_status.value, img.product_id
 
-        return _run(_go)
+        status, product_id = _run(_go)
+        if product_id is not None:
+            enqueue_search_index([product_id])  # listing image URL may have changed
+        return str(status)
     finally:
         lock.release()
 

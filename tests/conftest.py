@@ -22,6 +22,20 @@ os.environ["APP_ENV"] = "test"
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ.setdefault("SECRET_KEY", "test-secret-key-not-for-production-use-0123456789")
 os.environ.setdefault("CREDENTIALS_ENCRYPTION_KEY", "rQ1n0kq3cX5S7m1o3Xb1C2l3a4b5c6d7e8f9g0h1i2k=")
+os.environ["OPENSEARCH_INDEX_PREFIX"] = "bazarify_test"  # never touch the dev index
+
+
+@pytest.fixture(autouse=True)
+def sent_tasks(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any, Any]]:
+    """Tests never enqueue real Celery messages; dispatched tasks are recorded here instead."""
+    sent: list[tuple[str, Any, Any]] = []
+
+    def _send_task(name: str, args: Any = None, kwargs: Any = None, **_: Any) -> Any:
+        sent.append((name, args, kwargs))
+        return type("AsyncResultStub", (), {"id": "test-task"})()
+
+    monkeypatch.setattr("app.workers.celery_app.celery_app.send_task", _send_task)
+    return sent
 
 
 def _prepare_database() -> bool:

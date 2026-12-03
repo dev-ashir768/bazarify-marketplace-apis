@@ -41,6 +41,11 @@ celery_app.conf.update(
             "task": "app.modules.images.tasks.cleanup_cache",
             "schedule": 6 * 3600.0,
         },
+        # Safety net: full rebuild + atomic alias swap, so the index never drifts for long.
+        "search-reindex": {
+            "task": "app.modules.search.tasks.reindex_all",
+            "schedule": 24 * 3600.0,
+        },
         # Re-check provider image URLs (conditional GET) for changes / expiry.
         "image-revalidate": {
             "task": "app.modules.images.tasks.revalidate_images",
@@ -48,4 +53,6 @@ celery_app.conf.update(
         },
     },
 )
-celery_app.autodiscover_tasks(["app.modules.providers", "app.modules.catalog", "app.modules.images"])
+celery_app.autodiscover_tasks(
+    ["app.modules.providers", "app.modules.catalog", "app.modules.images", "app.modules.search"]
+)

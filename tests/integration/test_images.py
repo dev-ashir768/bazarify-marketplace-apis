@@ -38,7 +38,9 @@ class FakeCDN:
 
 
 @pytest.fixture
-def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sent_tasks: list[tuple[str, Any, Any]]
+) -> dict[str, Any]:
     async def _public(host: str, port: int) -> None:
         return None
 
@@ -46,14 +48,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     storage = LocalFSStorage(tmp_path)
     for mod in ("app.api.v1.public.media", "app.api.v1.admin.images"):
         monkeypatch.setattr(f"{mod}.get_storage", lambda: storage)
-    sent: list[tuple[str, Any, Any]] = []
-
-    def _send_task(name: str, args: Any = None, kwargs: Any = None, **_: Any) -> Any:
-        sent.append((name, args, kwargs))
-        return type("R", (), {"id": "test-task"})()
-
-    monkeypatch.setattr("app.workers.celery_app.celery_app.send_task", _send_task)
-    return {"storage": storage, "cdn": FakeCDN(), "sent": sent}
+    return {"storage": storage, "cdn": FakeCDN(), "sent": sent_tasks}
 
 
 async def _product_with_images(sm: Any, seed: int, *, domains: list[str] | None = None) -> uuid.UUID:

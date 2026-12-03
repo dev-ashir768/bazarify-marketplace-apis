@@ -10,6 +10,7 @@ from app.modules.catalog.normalizer import Normalizer, NormalizeStats
 from app.modules.providers import adapters as _adapters  # noqa: F401 - registers adapters
 from app.modules.providers.models import ProviderRawProduct
 from app.workers.celery_app import celery_app
+from app.workers.dispatch import enqueue_search_index
 
 NORMALIZE_TASK = "app.modules.catalog.tasks.normalize_provider"
 SYNC_IMAGES_TASK = "app.modules.images.tasks.sync_product_images"
@@ -30,6 +31,7 @@ def normalize_provider(provider_id: str) -> dict[str, int]:
     touched = [str(p) for p in stats.touched_products]
     for i in range(0, len(touched), IMAGE_SYNC_CHUNK):
         celery_app.send_task(SYNC_IMAGES_TASK, args=[touched[i : i + IMAGE_SYNC_CHUNK]])
+    enqueue_search_index(touched)
     return stats.as_dict()
 
 

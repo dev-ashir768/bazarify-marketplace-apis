@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     db_max_overflow: int = 20
     redis_url: RedisDsn
     opensearch_url: str = "http://localhost:9200"
+    # Alias name prefix; versioned indices are "<prefix>-products-<timestamp>" behind the alias.
+    opensearch_index_prefix: str = "bazarify"
+    opensearch_timeout_s: float = 5.0
 
     # Duplicate detection (SRS 6)
     match_auto_threshold: float = Field(default=0.9, ge=0, le=1)

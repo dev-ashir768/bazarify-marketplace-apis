@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.db import engine
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
+from app.modules.search.client import close_client as close_search_client
 
 
 def create_app() -> FastAPI:
@@ -19,6 +20,7 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
+        await close_search_client()
         await engine.dispose()
 
     app = FastAPI(

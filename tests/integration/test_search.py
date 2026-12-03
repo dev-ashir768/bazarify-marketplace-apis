@@ -1,0 +1,172 @@
+"""Phase 5: OpenSearch indexing, search, facets, suggestions, reindex, fallback.
+
+Requires local OpenSearch (`make infra`); skipped otherwise. Uses the `bazarify_test-*` indices.
+"""
+
+from collections.abc import AsyncIterator
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+from opensearchpy import AsyncOpenSearch
+from opensearchpy.exceptions import ConnectionError as OSConnectionError
+
+from app.modules.search import client as search_client
+from app.modules.search.client import products_alias
+from app.modules.search.indexer import index_products, index_status, reindex_all
+from app.modules.search.query import SearchParams
+from app.modules.search.service import SearchService
+from tests.integration.test_catalog import _products_for, _provider, _sync_and_normalize
+
+API = "/api/v1"
+SEED = 800_000  # products "Brand Gadget 800000".."800011"; every 4th has sizes S/M/L
+_CATALOG: dict[str, Any] = {}
+
+
+@pytest.fixture
+async def os_client() -> AsyncIterator[AsyncOpenSearch]:
+    c = search_client.get_client()
+    try:
+        await c.cluster.health()
+    except Exception:
+        pytest.skip("OpenSearch not reachable; run `make infra`")
+    yield c
+
+
+@pytest.fixture
+async def catalog(sessionmaker: Any, os_client: AsyncOpenSearch) -> dict[str, Any]:
+    """Provider + 12 products, built once per test run and (re)indexed for every test."""
+    if not _CATALOG:
+        await os_client.indices.delete(index=f"{products_alias()}*", ignore_unavailable=True)  # fresh run
+        pid = await _provider(sessionmaker, product_count=12, catalog_seed=SEED, id_prefix="SRCH")
+        await _sync_and_normalize(sessionmaker, pid)
+        _CATALOG.update(provider_id=str(pid), products=await _products_for(sessionmaker, pid))
+    async with sessionmaker() as s:
+        result = await index_products(s, os_client, [p.id for p in _CATALOG["products"]], refresh=True)
+    assert result.errors == 0 and result.indexed == 12
+    return _CATALOG
+
+
+async def _search(sm: Any, client: AsyncOpenSearch, catalog: dict[str, Any], **kw: Any) -> Any:
+    async with sm() as s:
+        return await SearchService(s, client).search(SearchParams(provider_id=catalog["provider_id"], **kw))
+
+
+async def test_typo_tolerant_and_code_search(
+    sessionmaker: Any, os_client: AsyncOpenSearch, catalog: Any
+) -> None:
+    exact = await _search(sessionmaker, os_client, catalog, q="Gadget 800003")
+    assert exact.items[0].title.endswith("Gadget 800003")
+
+    typo = await _search(sessionmaker, os_client, catalog, q="Gadgte 800003")  # transposed letters
+    assert typo.items and typo.items[0].title.endswith("Gadget 800003")
+
+    by_sku = await _search(sessionmaker, os_client, catalog, q="gad 800005")  # SKU "GAD-800005"
+    assert by_sku.items[0].title.endswith("Gadget 800005")
+
+
+async def test_filters_sort_and_facets(sessionmaker: Any, os_client: AsyncOpenSearch, catalog: Any) -> None:
+    everything = await _search(sessionmaker, os_client, catalog)
+    assert everything.total == 12 and everything.facets is not None
+    brand_counts = {b.value: b.count for b in everything.facets.brands}
+    assert sum(brand_counts.values()) == 12
+
+    one_brand = next(iter(brand_counts))
+    filtered = await _search(sessionmaker, os_client, catalog, brands=[one_brand])
+    assert filtered.total == brand_counts[one_brand]
+    assert all(i.brand and i.brand.slug == one_brand for i in filtered.items)
+    # Multi-select: brand facet still shows the other brands' counts.
+    assert {b.value: b.count for b in filtered.facets.brands} == brand_counts
+
+    root = everything.items[0].category.path.split("/")[0]
+    by_cat = await _search(sessionmaker, os_client, catalog, category=root)
+    assert 0 < by_cat.total <= 12 and all(i.category.path.startswith(root) for i in by_cat.items)
+
+    asc = await _search(sessionmaker, os_client, catalog, sort="price_asc")
+    prices = [i.min_price for i in asc.items]
+    assert prices == sorted(prices)
+
+    cheap = await _search(sessionmaker, os_client, catalog, max_price=prices[2])
+    assert all(i.min_price <= prices[2] for i in cheap.items)
+
+    sized = await _search(sessionmaker, os_client, catalog, attrs={"size": ["M"]})
+    assert sized.total == 3  # 800000, 800004, 800008
+    assert {v.value for v in sized.facets.attributes["size"]} == {"S", "M", "L"}
+
+
+async def test_suggest_and_did_you_mean(sessionmaker: Any, os_client: AsyncOpenSearch, catalog: Any) -> None:
+    async with sessionmaker() as s:
+        sug = await SearchService(s, os_client).suggest("Gadget 80000")
+    assert sug.products and all("Gadget" in p.title for p in sug.products)
+
+    res = await _search(sessionmaker, os_client, catalog, q="Gadgxt")
+    assert res.total >= 1  # fuzzy still finds it
+
+
+async def test_hidden_product_removed_and_reindex_swaps_alias(
+    sessionmaker: Any, os_client: AsyncOpenSearch, catalog: Any
+) -> None:
+    from app.modules.catalog.models import Product, ProductStatus
+
+    target = catalog["products"][0]
+    async with sessionmaker() as s:
+        p = await s.get(Product, target.id)
+        p.status = ProductStatus.HIDDEN
+        await s.commit()
+        await index_products(s, os_client, [target.id], refresh=True)
+    after = await _search(sessionmaker, os_client, catalog)
+    assert after.total == 11 and str(target.id) not in {i.id for i in after.items}
+
+    async with sessionmaker() as s:
+        before = (await index_status(s, os_client))["index"]
+        result = await reindex_all(s, os_client)
+        status = await index_status(s, os_client)
+    assert result["previous_index"] == before and status["index"] == result["index"] != before
+    assert status["in_sync"] is True
+    assert not await os_client.indices.exists(index=before)  # old index dropped
+
+    async with sessionmaker() as s:  # restore for other tests
+        from app.modules.catalog.repository import CatalogRepository
+
+        p = await s.get(Product, target.id)
+        p.status = ProductStatus.INACTIVE
+        await CatalogRepository(s).refresh_aggregates([target.id])
+        await s.commit()
+
+
+async def test_falls_back_to_database_when_opensearch_down(
+    sessionmaker: Any, os_client: AsyncOpenSearch, catalog: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _down(*a: Any, **k: Any) -> Any:
+        raise OSConnectionError("N/A", "down", None)
+
+    monkeypatch.setattr(os_client, "search", _down)
+    async with sessionmaker() as s:
+        res = await SearchService(s, os_client).search(SearchParams(q="Gadget 800007"))
+    assert res.degraded is True and res.items and res.items[0].title.endswith("Gadget 800007")
+
+
+async def test_search_api(client: AsyncClient, admin_headers: dict[str, str], catalog: Any) -> None:
+    r = await client.get(
+        f"{API}/products/search", params={"q": "Gadget 800002", "attr": "size:M", "limit": 5}
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert {"items", "total", "facets", "did_you_mean", "degraded"} <= body.keys()
+
+    assert (await client.get(f"{API}/products/search", params={"attr": "broken"})).status_code == 400
+    assert (
+        await client.get(f"{API}/products/search", params={"offset": 9999, "limit": 10})
+    ).status_code == 400
+
+    sug = await client.get(f"{API}/products/suggest", params={"q": "Gadg"})
+    assert sug.status_code == 200 and "products" in sug.json()
+
+    # Product detail route still works next to /products/search.
+    pid = catalog["products"][1].id
+    assert (await client.get(f"{API}/products/{pid}")).status_code == 200
+
+    st = await client.get(f"{API}/admin/search/status", headers=admin_headers)
+    assert st.status_code == 200 and st.json()["available"] is True
+    rx = await client.post(f"{API}/admin/search/reindex", headers=admin_headers)
+    assert rx.status_code == 202

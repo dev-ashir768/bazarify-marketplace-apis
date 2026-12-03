@@ -117,6 +117,24 @@ GET /api/v1/media/{image_id}/{variant}
   `processing_failed`. Near-duplicate photos of the same product are hidden (perceptual hash).
 - Admins change quality/TTL/limits/profiles at runtime: `PUT /api/v1/admin/images/settings`.
 
+## Search (OpenSearch)
+
+```
+GET /api/v1/products/search?q=&category=&brand=&attr=size:M&min_price=&max_price=&in_stock=&sort=
+GET /api/v1/products/suggest?q=          (autocomplete)
+```
+
+- PostgreSQL is the source of truth; the index is a projection under the alias `<prefix>-products`.
+- Updated automatically after normalize, admin edits, match approvals and image changes
+  (`app/workers/dispatch.py`), plus a nightly full rebuild as a safety net.
+- Relevance: exact SKU/barcode > all words (typo-tolerant, `fuzziness: AUTO`) > prefix-as-you-type;
+  in-stock boost; rating/popularity hooks ready for the ranking phase.
+- Facets: brands, categories (with subcategories), price range, in-stock count, attributes.
+  Brand/attribute filters use `post_filter`, so multi-select facet counts stay correct.
+- Mapping change: bump `MAPPING_VERSION` in `search/index.py`, then `POST /api/v1/admin/search/reindex`
+  (new index + atomic alias swap, no downtime).
+- If OpenSearch is down, search falls back to PostgreSQL (`degraded: true`, no facets/typo tolerance).
+
 ## Celery queues
 
 | Queue | Work |
@@ -139,4 +157,5 @@ docker compose up -d --build   # runs migrations, then api, workers, beat, nginx
 - [ ] Phase 2b: real provider adapters (needs each provider's API docs)
 - [x] Phase 3: canonical catalog, variants, offers, price/inventory history, duplicate detection + admin review, catalog APIs
 - [x] Phase 4: image pipeline (secure fetch, validation, quality checks, WebP variants), VPS cache (TTL + LRU), delivery, admin
-- [ ] Phase 5+: search, reviews, ranking, recommendations, analytics, admin
+- [x] Phase 5: OpenSearch search (typo tolerance, SKU/barcode lookup, filters, multi-select facets, suggestions), zero-downtime reindex, DB fallback
+- [ ] Phase 6+: reviews, ranking, recommendations, analytics, admin

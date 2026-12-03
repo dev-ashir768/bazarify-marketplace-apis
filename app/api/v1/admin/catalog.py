@@ -19,6 +19,10 @@ from app.modules.catalog.schemas import (
 )
 from app.modules.catalog.service import CatalogService
 from app.modules.users.models import User
+from app.workers.celery_app import celery_app
+from app.workers.dispatch import enqueue_search_index
+
+SYNC_IMAGES_TASK = "app.modules.images.tasks.sync_product_images"
 
 router = APIRouter(prefix="/admin", tags=["admin: catalog"])
 
@@ -51,7 +55,10 @@ async def list_products(
 async def update_product(
     product_id: uuid.UUID, data: ProductAdminUpdate, _: CanManage, session: SessionDep
 ) -> AdminProductItem:
-    return await _svc(session).update_admin(product_id, data)
+    out = await _svc(session).update_admin(product_id, data)
+    await session.commit()
+    enqueue_search_index([product_id])
+    return out
 
 
 @router.get("/product-mappings", response_model=Page[OfferMappingOut])
@@ -99,7 +106,11 @@ async def list_match_candidates(
 async def approve_match(
     candidate_id: uuid.UUID, user: CanManage, session: SessionDep
 ) -> MatchCandidateDetail:
-    return await _svc(session).approve_candidate(candidate_id, user.id)
+    out = await _svc(session).approve_candidate(candidate_id, user.id)
+    await session.commit()
+    enqueue_search_index([out.source_product.id, out.target_product.id])
+    celery_app.send_task(SYNC_IMAGES_TASK, args=[[str(out.target_product.id)]])  # moved offer's images
+    return out
 
 
 @router.post("/match-candidates/{candidate_id}/reject", response_model=MatchCandidateDetail)

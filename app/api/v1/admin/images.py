@@ -25,6 +25,7 @@ from app.modules.images.settings import (
 from app.modules.images.storage.local_fs import get_storage
 from app.modules.users.models import User
 from app.workers.celery_app import celery_app
+from app.workers.dispatch import enqueue_search_index
 
 router = APIRouter(prefix="/admin", tags=["admin: images"])
 
@@ -117,7 +118,10 @@ async def update_image(
         img.is_primary = False
     await session.flush()
     await session.refresh(img)
-    return ImageAdminOut.model_validate(img)
+    out = ImageAdminOut.model_validate(img)
+    await session.commit()
+    enqueue_search_index([img.product_id])
+    return out
 
 
 @router.post("/images/{image_id}/reprocess", status_code=status.HTTP_202_ACCEPTED)
@@ -146,4 +150,7 @@ async def reorder_images(
     for pos, img in enumerate([images[i] for i in data.image_ids] + rest):
         img.sort_order = pos
     await session.flush()
-    return [ImageAdminOut.model_validate(i) for i in sorted(images.values(), key=lambda i: i.sort_order)]
+    out = [ImageAdminOut.model_validate(i) for i in sorted(images.values(), key=lambda i: i.sort_order)]
+    await session.commit()
+    enqueue_search_index([product_id])
+    return out
