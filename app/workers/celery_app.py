@@ -38,6 +38,11 @@ celery_app.conf.update(
         },
         # Engagement aggregates (popularity, trending) from tracked events.
         "product-stats": {"task": "app.modules.ranking.tasks.refresh_product_stats", "schedule": 900.0},
+        # Remove long-expired refresh tokens.
+        "prune-refresh-tokens": {
+            "task": "app.modules.ranking.tasks.prune_refresh_tokens",
+            "schedule": 24 * 3600.0,
+        },
         # Daily analytics rollup (today + 2 previous days, idempotent).
         "analytics-rollup": {"task": "app.modules.ranking.tasks.rollup_daily", "schedule": 3600.0},
         # Full ranking recompute (stats, freshness, price position change continuously).

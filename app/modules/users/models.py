@@ -1,6 +1,7 @@
 import uuid
+from datetime import datetime
 
-from sqlalchemy import Boolean, Column, ForeignKey, String, Table, Uuid
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, String, Table, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, TimestampMixin
@@ -49,3 +50,26 @@ class User(TimestampMixin, Base):
     @property
     def permission_codes(self) -> set[str]:
         return {p.code for r in self.roles for p in r.permissions}
+
+
+class RefreshToken(Base):
+    """Server-side record of issued refresh tokens (enables logout and rotation).
+
+    Each refresh rotates the token: the old one is revoked and points to its replacement. A
+    token from the same `family_id` that is presented *after* being rotated means it was stolen
+    (or replayed); the whole family is revoked, logging that session out everywhere.
+    """
+
+    __tablename__ = "refresh_tokens"
+    __table_args__ = (Index("ix_refresh_tokens_user_active", "user_id", "revoked_at"),)
+
+    jti: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    family_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_reason: Mapped[str | None] = mapped_column(String(30))  # rotated | logout | reuse | logout_all
+    replaced_by: Mapped[str | None] = mapped_column(String(32))
+    user_agent: Mapped[str | None] = mapped_column(String(300))
+    ip: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -17,4 +17,7 @@ ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 IMAGE_CACHE_DIR=/data/image-c
     REVIEW_IMAGES_DIR=/data/review-images
 USER app
 EXPOSE 8000
-CMD ["gunicorn", "app.main:app", "-k", "uvicorn.workers.UvicornWorker", "-w", "4", "-b", "0.0.0.0:8000", "--access-logfile", "-"]
+# --forwarded-allow-ips: the API is only reachable through nginx on the internal Docker network,
+# so X-Forwarded-For is trusted -> real client IPs for rate limits and audit logs.
+CMD ["gunicorn", "app.main:app", "-k", "uvicorn.workers.UvicornWorker", "-w", "4", "-b", "0.0.0.0:8000", \
+     "--forwarded-allow-ips", "*", "--access-logfile", "-"]

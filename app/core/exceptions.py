@@ -36,6 +36,9 @@ class PermissionDeniedError(AppError):
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _handle(_: Request, exc: AppError) -> JSONResponse:
+        retry_after = getattr(exc, "retry_after", None)
         return JSONResponse(
-            status_code=exc.status_code, content={"error": {"code": exc.code, "message": exc.message}}
+            status_code=exc.status_code,
+            content={"error": {"code": exc.code, "message": exc.message}},
+            headers={"Retry-After": str(retry_after)} if retry_after else None,
         )

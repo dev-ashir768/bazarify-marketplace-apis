@@ -224,8 +224,33 @@ Admin: /admin/ranking-rules, /admin/products/{id}/ranking (explain), /admin/rank
 ## Production (VPS)
 
 ```bash
-docker compose up -d --build   # runs migrations, then api, workers, beat, nginx
+cp .env.example .env    # set APP_ENV=production, fresh SECRET_KEY + CREDENTIALS_ENCRYPTION_KEY,
+                        # POSTGRES_USER/PASSWORD/DB, HTTP_PORT (default 80)
+docker compose up -d --build          # migrate -> api, worker-sync, worker-images, beat, nginx
+echo "$ADMIN_PASSWORD" | docker compose exec -T api python -m app.cli create-admin you@example.com --password-stdin
+curl localhost/ready                  # {"status":"ok","database":"up","redis":"up","search":"up"}
 ```
+
+Verified end to end with this exact stack: migrations, admin bootstrap, provider sync on the
+sync worker, image processing on the images worker, search, WebP delivery through nginx,
+analytics, audit logging, rate limits, and redeploying the API without restarting nginx.
+
+- `ENV_FILE=/path/to/env` selects another env file (e.g. staging) without editing compose.
+- Nginx overwrites `X-Forwarded-For` with the real client IP (no spoofing); the API trusts it
+  because it is only reachable through nginx on the internal network.
+- Back up the `pgdata` and `review-images` volumes. `image-cache` and `osdata` are rebuildable
+  (cache regenerates; `POST /api/v1/admin/search/reindex` rebuilds search).
+
+## Authentication
+
+- Access tokens: 15 min. Refresh tokens: 30 days, stored server-side, **rotated on every refresh**
+  (store the new one). Replaying an already-rotated refresh token revokes that whole session
+  (theft detection); a 10 s grace window avoids false alarms when two tabs refresh at once.
+- `POST /auth/logout` ends one session; `POST /auth/logout-all` ends all of a user's sessions.
+  Deactivated users are rejected immediately.
+- Rate limits (per IP unless noted): login 30/15 min + **10/15 min per email**, register 10/h,
+  refresh 300/h, search 120/min, suggest 300/min, events 600/h; plus per-user review limits.
+  429 responses include `Retry-After`. Unknown emails cost the same time as wrong passwords.
 
 ## Status
 

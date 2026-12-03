@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     match_auto_threshold: float = Field(default=0.9, ge=0, le=1)
     match_review_threshold: float = Field(default=0.6, ge=0, le=1)
 
+    # Request rate limits (Redis). Only ever disabled in the test suite.
+    rate_limits_enabled: bool = True
+
     # Reviews (SRS 10)
     # True: every review waits for a moderator. False: clean reviews publish immediately and
     # only auto-flagged ones (links, blocked words, shouting...) wait.

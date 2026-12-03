@@ -23,6 +23,7 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ.setdefault("SECRET_KEY", "test-secret-key-not-for-production-use-0123456789")
 os.environ.setdefault("CREDENTIALS_ENCRYPTION_KEY", "rQ1n0kq3cX5S7m1o3Xb1C2l3a4b5c6d7e8f9g0h1i2k=")
 os.environ["OPENSEARCH_INDEX_PREFIX"] = "bazarify_test"  # never touch the dev index
+os.environ["RATE_LIMITS_ENABLED"] = "false"  # limits get dedicated tests (test_auth_security.py)
 
 
 @pytest.fixture(autouse=True)

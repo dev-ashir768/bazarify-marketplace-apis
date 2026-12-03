@@ -4,10 +4,11 @@
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.core.deps import OptionalUser, SessionDep, VisitorSession
 from app.core.exceptions import AppError
+from app.core.rate_limit import ip_rate_limit
 from app.modules.search.client import get_client
 from app.modules.search.query import MAX_WINDOW, SearchParams, SearchSort
 from app.modules.search.schemas import SearchResponse, SuggestResponse
@@ -28,7 +29,11 @@ def _parse_attrs(values: list[str]) -> dict[str, list[str]]:
     return out
 
 
-@router.get("/products/search", response_model=SearchResponse)
+@router.get(
+    "/products/search",
+    response_model=SearchResponse,
+    dependencies=[Depends(ip_rate_limit("search", limit=120, window_s=60))],
+)
 async def search_products(
     session: SessionDep,
     user: OptionalUser,
@@ -82,7 +87,11 @@ async def search_products(
     return result
 
 
-@router.get("/products/suggest", response_model=SuggestResponse)
+@router.get(
+    "/products/suggest",
+    response_model=SuggestResponse,
+    dependencies=[Depends(ip_rate_limit("suggest", limit=300, window_s=60))],
+)
 async def suggest_products(
     session: SessionDep,
     q: Annotated[str, Query(min_length=1, max_length=100)],

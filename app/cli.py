@@ -1,6 +1,8 @@
 """Management commands.
 
 uv run python -m app.cli create-admin admin@example.com
+echo "$PASSWORD" | docker compose exec -T api \\
+    python -m app.cli create-admin admin@example.com --password-stdin
 """
 
 import argparse
@@ -25,8 +27,13 @@ async def create_admin(email: str, password: str) -> None:
                 sys.exit("Role 'admin' missing; run migrations first.")
             user = await repo.get_by_email(email)
             if user is None:
-                user = await repo.add(User(email=email.lower(), password_hash=hash_password(password)))
-            if role not in user.roles:
+                # Set roles at construction: touching the relationship of an unsaved object would
+                # trigger a lazy load, which async SQLAlchemy can't do.
+                customer = await repo.get_role("customer")
+                roles = [role, customer] if customer else [role]
+                user = User(email=email.lower(), password_hash=hash_password(password), roles=roles)
+                s.add(user)
+            elif role not in user.roles:  # existing user (roles eager-loaded): promote, password unchanged
                 user.roles.append(role)
             await s.commit()
             print(f"Admin ready: {user.email}")
@@ -39,10 +46,11 @@ def main() -> None:
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("create-admin", help="create a user (or promote an existing one) to admin")
     p.add_argument("email")
+    p.add_argument("--password-stdin", action="store_true", help="read the password from stdin (scripts)")
     args = parser.parse_args()
 
     if args.cmd == "create-admin":
-        password = getpass.getpass("Password (min 8 chars): ")
+        password = sys.stdin.readline().rstrip("\n") if args.password_stdin else getpass.getpass("Password: ")
         if len(password) < 8:
             sys.exit("Password too short")
         asyncio.run(create_admin(args.email, password))

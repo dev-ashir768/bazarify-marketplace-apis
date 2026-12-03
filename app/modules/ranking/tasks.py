@@ -1,4 +1,5 @@
-"""Engagement stats, ranking and recommendation jobs (queue: default)."""
+"""Periodic maintenance jobs: engagement stats, ranking, recommendations, rollups, token pruning
+(queue: default)."""
 
 import asyncio
 from typing import Any
@@ -8,6 +9,7 @@ from app.modules.analytics.rollup import rollup_daily
 from app.modules.ranking.engine import RankingEngine
 from app.modules.recommendations.jobs import compute_related
 from app.modules.tracking.stats import refresh_product_stats
+from app.modules.users.service import prune_refresh_tokens
 from app.workers.celery_app import celery_app
 from app.workers.dispatch import enqueue_search_index
 
@@ -57,4 +59,10 @@ def rollup_daily_task(days: int = 2) -> int:
         return await rollup_daily(s, days)
 
     result: int = _run(_go)
+    return result
+
+
+@celery_app.task(name=PREFIX + "prune_refresh_tokens")  # type: ignore[untyped-decorator]
+def prune_refresh_tokens_task() -> int:
+    result: int = _run(prune_refresh_tokens)
     return result

@@ -1,19 +1,35 @@
 import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 import jwt
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.exceptions import AuthenticationError, ConflictError
-from app.core.security import create_token, decode_token, hash_password, verify_password
-from app.modules.users.models import User
+from app.core.logging import get_logger
+from app.core.security import burn_password_check, create_token, decode_token, hash_password, verify_password
+from app.modules.users.models import RefreshToken, User
 from app.modules.users.repository import UserRepository
 from app.modules.users.schemas import RegisterIn, TokenPair
 
+log = get_logger(__name__)
 DEFAULT_ROLE = "customer"
+INVALID_REFRESH = "Invalid refresh token"
+ROTATION_GRACE = timedelta(seconds=10)
+
+
+@dataclass(frozen=True, slots=True)
+class ClientInfo:
+    ip: str | None = None
+    user_agent: str | None = None
 
 
 class AuthService:
     def __init__(self, repo: UserRepository) -> None:
         self.repo = repo
+        self.s = repo.session
 
     async def register(self, data: RegisterIn) -> User:
         email = data.email.lower()
@@ -24,23 +40,92 @@ class AuthService:
             user.roles.append(role)
         return await self.repo.add(user)
 
-    async def login(self, email: str, password: str) -> TokenPair:
+    async def login(self, email: str, password: str, client: ClientInfo | None = None) -> TokenPair:
         user = await self.repo.get_by_email(email)
-        if not user or not user.is_active or not verify_password(password, user.password_hash):
+        if user is None:
+            burn_password_check(password)  # same timing as a wrong password
             raise AuthenticationError("Invalid email or password")
-        return self._issue(user)
+        if not verify_password(password, user.password_hash) or not user.is_active:
+            raise AuthenticationError("Invalid email or password")
+        return await self._issue(user, family_id=uuid.uuid4(), client=client)
 
-    async def refresh(self, refresh_token: str) -> TokenPair:
-        try:
-            payload = decode_token(refresh_token, "refresh")
-        except jwt.PyJWTError as exc:
-            raise AuthenticationError("Invalid refresh token") from exc
-        user = await self.repo.get(uuid.UUID(payload["sub"]))
+    async def refresh(self, refresh_token: str, client: ClientInfo | None = None) -> TokenPair:
+        row = await self._row_for(refresh_token, lock=True)
+        if row.revoked_at is not None:
+            now: datetime = (await self.s.execute(select(func.now()))).scalar_one()
+            if row.revoked_reason == "rotated" and now - row.revoked_at < ROTATION_GRACE:
+                # Two tabs refreshing at once: not theft. Reject this one, keep the session.
+                raise AuthenticationError(INVALID_REFRESH)
+            # A rotated/revoked token was presented again: assume theft, kill the whole session.
+            await self._revoke_family(row.family_id, "reuse")
+            await self.s.commit()  # persist the revocation even though this request fails
+            log.warning("refresh_token_reuse", user_id=str(row.user_id), family_id=str(row.family_id))
+            raise AuthenticationError(INVALID_REFRESH)
+        user = await self.repo.get(row.user_id)
         if not user or not user.is_active:
-            raise AuthenticationError("Invalid refresh token")
-        return self._issue(user)
+            raise AuthenticationError(INVALID_REFRESH)
+        pair = await self._issue(user, family_id=row.family_id, client=client)
+        row.revoked_at = func.now()
+        row.revoked_reason = "rotated"
+        row.replaced_by = decode_token(pair.refresh_token, "refresh")["jti"]
+        await self.s.flush()
+        return pair
 
-    @staticmethod
-    def _issue(user: User) -> TokenPair:
+    async def logout(self, refresh_token: str) -> None:
+        """Ends this login session (the token's whole rotation family). Idempotent."""
+        try:
+            row = await self._row_for(refresh_token, lock=False)
+        except AuthenticationError:
+            return  # already invalid: nothing to do, and don't reveal anything
+        await self._revoke_family(row.family_id, "logout")
+
+    async def logout_all(self, user_id: uuid.UUID) -> int:
+        result = await self.s.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=func.now(), revoked_reason="logout_all")
+        )
+        return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
+    async def _row_for(self, token: str, *, lock: bool) -> RefreshToken:
+        try:
+            payload = decode_token(token, "refresh")
+        except jwt.PyJWTError as exc:
+            raise AuthenticationError(INVALID_REFRESH) from exc
+        row = await self.s.get(RefreshToken, payload.get("jti", ""), with_for_update=lock)
+        if row is None or row.user_id != uuid.UUID(payload["sub"]):
+            raise AuthenticationError(INVALID_REFRESH)
+        return row
+
+    async def _revoke_family(self, family_id: uuid.UUID, reason: str) -> None:
+        await self.s.execute(
+            update(RefreshToken)
+            .where(RefreshToken.family_id == family_id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=func.now(), revoked_reason=reason)
+        )
+
+    async def _issue(self, user: User, *, family_id: uuid.UUID, client: ClientInfo | None) -> TokenPair:
+        jti = uuid.uuid4().hex
         sub = str(user.id)
-        return TokenPair(access_token=create_token(sub, "access"), refresh_token=create_token(sub, "refresh"))
+        self.s.add(
+            RefreshToken(
+                jti=jti,
+                user_id=user.id,
+                family_id=family_id,
+                expires_at=datetime.now(UTC) + timedelta(days=get_settings().refresh_token_expire_days),
+                ip=client.ip if client else None,
+                user_agent=client.user_agent[:300] if client and client.user_agent else None,
+            )
+        )
+        await self.s.flush()
+        return TokenPair(
+            access_token=create_token(sub, "access"), refresh_token=create_token(sub, "refresh", jti=jti)
+        )
+
+
+async def prune_refresh_tokens(session: AsyncSession) -> int:
+    """Delete tokens expired over a day ago. Revoked tokens are kept until expiry for reuse detection."""
+    result = await session.execute(
+        delete(RefreshToken).where(RefreshToken.expires_at < func.now() - timedelta(days=1))
+    )
+    return int(result.rowcount or 0)  # type: ignore[attr-defined]

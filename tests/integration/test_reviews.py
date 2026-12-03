@@ -246,7 +246,8 @@ async def test_require_moderation_policy(
     assert r.json()["status"] == "pending"
 
 
-async def test_rate_limit_counter() -> None:
+async def test_rate_limit_counter(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "rate_limits_enabled", True)
     scope = f"test:{uuid.uuid4().hex}"
     results = [await hit(scope, "user", limit=2, window_s=60) for _ in range(3)]
     assert results == [True, True, False]
