@@ -21,6 +21,7 @@ from app.modules.images.schemas import media_url
 from app.modules.images.service import product_galleries
 from app.modules.ranking.models import ProductRanking
 from app.modules.reviews.models import RatingAggregate
+from app.modules.stores.models import Store
 from app.modules.tracking.models import ProductStats
 
 SEARCHABLE_STATUSES = (ProductStatus.ACTIVE,)
@@ -65,6 +66,14 @@ async def build_documents(
             options[v.product_id][str(k).lower()].add(str(val))
 
     providers: dict[uuid.UUID, set[str]] = defaultdict(set)
+    stores: dict[uuid.UUID, set[str]] = defaultdict(set)
+    for pid, slug in await session.execute(
+        select(ProductVariant.product_id, Store.slug)
+        .join(ProductOffer, ProductOffer.variant_id == ProductVariant.id)
+        .join(Store, Store.id == ProductOffer.store_id)
+        .where(ProductVariant.product_id.in_(sids), ProductOffer.is_active.is_(True))
+    ):
+        stores[pid].add(slug)
     first_offer_image: dict[uuid.UUID, str] = {}
     offer_rows = await session.execute(
         select(
@@ -135,6 +144,7 @@ async def build_documents(
                 "in_stock": p.in_stock,
                 "offer_count": p.offer_count,
                 "provider_ids": sorted(providers[p.id]),
+                "stores": sorted(stores[p.id]),
                 # Ranking/sorting uses the confidence-adjusted score so 1 five-star review can't
                 # outrank hundreds of good ones; the plain average is shown to customers.
                 "rating": ratings[p.id].rating_adjusted if p.id in ratings else 0.0,

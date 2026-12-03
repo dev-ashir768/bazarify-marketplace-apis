@@ -7,6 +7,7 @@ Two mock providers with the same `catalog_seed` describe the *same* real-world p
 """
 
 import json
+import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -18,7 +19,7 @@ from redis.asyncio import Redis
 from app.core.config import get_settings
 from app.modules.providers.adapters.base import ProductPage, ProviderAdapter, RawProduct
 from app.modules.providers.adapters.registry import register_adapter
-from app.modules.providers.normalized import NormalizedProduct, NormalizedVariant
+from app.modules.providers.normalized import NormalizedProduct, NormalizedStore, NormalizedVariant
 from app.modules.providers.order_contract import (
     VendorOrderError,
     VendorOrderRequest,
@@ -47,6 +48,10 @@ class MockConfig(BaseModel):
     order_mode: str = Field(default="accept", pattern="^(accept|fail_transient|fail_permanent)$")
     # Each status poll moves an order one step: submitted -> confirmed -> shipped -> delivered.
     auto_progress: bool = True
+    # Stores: products are spread round-robin over `store_count` stores; `closed_stores` lists
+    # store numbers the provider stopped listing.
+    store_count: int = Field(default=0, ge=0, le=100)
+    closed_stores: list[int] = Field(default_factory=list)
 
 
 _PROGRESS = [
@@ -61,9 +66,27 @@ _PROGRESS = [
 class MockAdapter(ProviderAdapter):
     config_model = MockConfig
     supports_incremental = True
+    supports_stores = True
     supports_orders = True
     supports_cancel = True
     config: MockConfig
+
+    @classmethod
+    def image_upgrade_candidates(cls, url: str) -> list[str]:
+        # picsum-style ".../<width>/<height>" -> ask for 1600x1600
+        m = re.match(r"^(https://picsum\.photos/seed/[^/]+)/(\d+)/(\d+)$", url)
+        return [f"{m.group(1)}/1600/1600"] if m and int(m.group(2)) < 1600 else []
+
+    async def list_stores(self) -> list[NormalizedStore]:
+        cfg = self.config
+        cities = ["Lahore", "Karachi", "Islamabad"]
+        return [
+            NormalizedStore(
+                external_id=f"{cfg.id_prefix}-S{i}", name=f"Store {i} {cfg.id_prefix}", city=cities[i % 3]
+            )
+            for i in range(cfg.store_count)
+            if i not in cfg.closed_stores
+        ]
 
     # --- Orders: kept in Redis so they survive across worker tasks --------------------------------
     def __init__(self, ctx: Any) -> None:
@@ -148,6 +171,8 @@ class MockAdapter(ProviderAdapter):
             "images": [f"https://picsum.photos/seed/mock{n}/800/800"],
             "weight_g": 250 + n,
         }
+        if cfg.store_count:
+            payload["store"] = f"{cfg.id_prefix}-S{i % cfg.store_count}"
         if n % 4 == 0:  # every 4th product has size variants
             payload["variants"] = [
                 {"id": f"{size}", "size": size, "price": round(base_price + d, 2), "stock": (n + d) % 9}
@@ -204,5 +229,6 @@ class MockAdapter(ProviderAdapter):
             category_path=payload.get("category", []),
             weight_grams=payload.get("weight_g"),
             image_urls=payload.get("images", []),
+            store_external_id=payload.get("store"),
             variants=variants,
         )

@@ -56,10 +56,18 @@ class ProviderRef(_ORM):
     name: str
 
 
+class StoreRef(_ORM):
+    id: uuid.UUID
+    slug: str
+    name: str
+    city: str | None
+
+
 class OfferOut(_ORM):
     id: uuid.UUID
     variant_id: uuid.UUID
     provider: ProviderRef
+    store: StoreRef | None = None  # "sold by" (providers that host several stores)
     price: Decimal | None
     compare_at_price: Decimal | None
     currency: str

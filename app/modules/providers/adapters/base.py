@@ -19,7 +19,7 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel
 
-from app.modules.providers.normalized import NormalizedProduct
+from app.modules.providers.normalized import NormalizedProduct, NormalizedStore
 from app.modules.providers.order_contract import VendorOrderRequest, VendorOrderResult
 
 
@@ -71,6 +71,21 @@ class ProviderAdapter(ABC):
         Raise ValueError (or pydantic.ValidationError) for payloads that cannot be mapped;
         the normalizer logs and skips them.
         """
+
+    # --- Images (optional) ------------------------------------------------------------------------
+    @classmethod
+    def image_upgrade_candidates(cls, url: str) -> list[str]:
+        """Provider-specific URLs for a larger version of `url` (tried when an image is low-res or
+        blurry). Pure: no I/O. Generic CDN rules (Shopify, WordPress, ?w=) are applied anyway."""
+        return []
+
+    # --- Stores (optional: providers that host several sellers/storefronts) ---------------------
+    supports_stores: ClassVar[bool] = False
+
+    async def list_stores(self) -> list[NormalizedStore]:
+        """All stores currently listed by the provider. Products reference them through
+        NormalizedProduct.store_external_id."""
+        raise NotImplementedError
 
     # --- Orders (optional: only vendors whose API accepts orders) -------------------------------
     #: True when the adapter implements place_order / lookup_order / get_order.

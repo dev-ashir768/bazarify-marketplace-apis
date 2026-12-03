@@ -35,6 +35,8 @@ from app.modules.providers.adapters.base import ProviderAdapter
 from app.modules.providers.models import Provider, ProviderRawProduct
 from app.modules.providers.normalized import NormalizedProduct, NormalizedVariant
 from app.modules.providers.sync_engine import build_adapter
+from app.modules.stores.models import StoreStatus
+from app.modules.stores.service import StoreResolver, sync_provider_stores
 
 log = get_logger(__name__)
 
@@ -51,6 +53,8 @@ class NormalizeStats:
     auto_matched: int = 0
     review_candidates: int = 0
     errors: int = 0
+    stores_created: int = 0
+    stores_closed: int = 0
     touched_products: set[uuid.UUID] = field(default_factory=set)
 
     def as_dict(self) -> dict[str, int]:
@@ -73,8 +77,30 @@ class Normalizer:
         self.auto_threshold = s.match_auto_threshold
         self.review_threshold = s.match_review_threshold
 
+    async def _sync_stores(self, provider_id: uuid.UUID, stats: NormalizeStats) -> None:
+        """Providers that host several stores: refresh them first so offers can be linked."""
+        async with self.sessionmaker() as s:
+            provider = await s.get(Provider, provider_id)
+            if provider is None:
+                return
+            adapter = await build_adapter(s, provider)
+            try:
+                if not adapter.supports_stores:
+                    return
+                result = await sync_provider_stores(s, provider_id, await adapter.list_stores())
+                await s.commit()
+            except Exception as exc:  # stores are secondary: never block product updates
+                log.warning("store_sync_failed", provider_id=str(provider_id), error=repr(exc)[:300])
+                return
+            finally:
+                await adapter.aclose()
+        stats.stores_created += result.created
+        stats.stores_closed += result.closed
+        stats.touched_products |= result.touched_products
+
     async def run(self, provider_id: uuid.UUID) -> NormalizeStats:
         stats = NormalizeStats()
+        await self._sync_stores(provider_id, stats)
         while True:
             async with self.sessionmaker() as s:
                 await s.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": NORMALIZE_LOCK_KEY})
@@ -132,6 +158,7 @@ class _Batch:
         self.now = now
         self.cfg = cfg
         self.stats = stats
+        self.stores = StoreResolver(session, provider.id)
 
     async def process(self, raw: ProviderRawProduct) -> None:
         self.stats.processed += 1
@@ -214,6 +241,15 @@ class _Batch:
                 self.stats.offers_deactivated += 1
         self.stats.touched_products.add(product.id)
 
+    async def _apply_store(self, offer: ProductOffer) -> None:
+        """Link the offer to its store; offers of hidden/closed stores stay off."""
+        store = await self.stores.get(offer.store_external_id)
+        offer.store_id = store.id if store else None
+        blocked = store is not None and store.status != StoreStatus.ACTIVE
+        offer.store_blocked = blocked
+        if blocked:
+            offer.is_active = False
+
     async def _best_match(self, norm: NormalizedProduct, nv: NormalizedVariant) -> _Match | None:
         rows = await self.repo.find_match_candidates(
             barcode=nv.barcode, sku=nv.sku, title=norm.title, exclude_provider_id=self.provider.id
@@ -283,10 +319,12 @@ class _Batch:
             external_variant_id=nv.external_variant_id,
             provider_sku=nv.sku,
             store_external_id=norm.store_external_id,
+            store_id=None,
             image_urls=[str(u) for u in norm.image_urls],
             is_active=True,
             last_synced_at=self.now,
         )
+        await self._apply_store(offer)
         price, stock = apply_offer_state(self.s, offer, nv, self.now, is_new=True)
         self.s.add(offer)
         await self.s.flush()
@@ -302,6 +340,7 @@ class _Batch:
         offer.is_active = True
         offer.provider_sku = nv.sku
         offer.store_external_id = norm.store_external_id
+        await self._apply_store(offer)
         offer.image_urls = [str(u) for u in norm.image_urls]
         offer.last_synced_at = self.now
         record_history(self.s, offer, price=price, stock=stock or reactivated)

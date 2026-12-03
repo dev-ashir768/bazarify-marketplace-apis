@@ -54,6 +54,7 @@ class ImageAdminOut(BaseModel):
     product_id: uuid.UUID
     provider_id: uuid.UUID | None
     provider_image_url: str
+    upgraded_url: str | None
     original_width: int | None
     original_height: int | None
     original_format: str | None

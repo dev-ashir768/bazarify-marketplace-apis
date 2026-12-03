@@ -158,6 +158,11 @@ class ProductOffer(TimestampMixin, Base):
     external_variant_id: Mapped[str] = mapped_column(String(255), default="")
     provider_sku: Mapped[str | None] = mapped_column(String(100))
     store_external_id: Mapped[str | None] = mapped_column(String(255))
+    store_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("stores.id", ondelete="SET NULL"), index=True
+    )
+    # Off because its store is hidden/closed (restored when the store is active again).
+    store_blocked: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     compare_at_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))

@@ -10,6 +10,7 @@ from app.api.v1.admin import providers as admin_providers
 from app.api.v1.admin import ranking as admin_ranking
 from app.api.v1.admin import reviews as admin_reviews
 from app.api.v1.admin import search as admin_search
+from app.api.v1.admin import stores as admin_stores
 from app.api.v1.admin import system as admin_system
 from app.api.v1.public import (
     auth,
@@ -19,6 +20,7 @@ from app.api.v1.public import (
     recommendations,
     reviews,
     search,
+    stores,
     tracking,
     users,
 )
@@ -33,6 +35,7 @@ api_router.include_router(reviews.router)
 api_router.include_router(tracking.router)
 api_router.include_router(recommendations.router)
 api_router.include_router(orders.router)
+api_router.include_router(stores.router)
 api_router.include_router(admin_providers.router)
 api_router.include_router(admin_catalog.router)
 api_router.include_router(admin_images.router)
@@ -45,3 +48,4 @@ api_router.include_router(admin_system.router)
 api_router.include_router(admin_backups.admin_router)
 api_router.include_router(admin_backups.public_router)
 api_router.include_router(admin_orders.router)
+api_router.include_router(admin_stores.router)

@@ -36,6 +36,7 @@ class SearchParams:
     in_stock: bool | None = None
     attrs: dict[str, list[str]] = field(default_factory=dict)  # name -> values (OR within, AND across)
     provider_id: str | None = None
+    store: str | None = None  # store slug
     sort: SearchSort = "relevance"
     limit: int = 24
     offset: int = 0
@@ -108,6 +109,8 @@ def _base_filters(p: SearchParams) -> list[dict[str, Any]]:
         f.append({"term": {"in_stock": p.in_stock}})
     if p.provider_id:
         f.append({"term": {"provider_ids": p.provider_id}})
+    if p.store:
+        f.append({"term": {"stores": p.store}})
     return f
 
 

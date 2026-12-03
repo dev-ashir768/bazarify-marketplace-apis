@@ -64,6 +64,9 @@ class ProductImage(TimestampMixin, Base):
     product_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"))
     provider_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("providers.id", ondelete="SET NULL"))
     provider_image_url: Mapped[str] = mapped_column(String(2048))
+    # A larger version found for a low-res/blurry image (fetched instead of the original).
+    upgraded_url: Mapped[str | None] = mapped_column(String(2048))
+    upgrade_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Source validation (conditional re-download)
     source_etag: Mapped[str | None] = mapped_column(String(255))

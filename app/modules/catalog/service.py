@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Sequence
 from decimal import Decimal
 
-from sqlalchemy import delete, func
+from sqlalchemy import delete, func, select
 
 from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.modules.catalog.models import (
@@ -26,12 +26,14 @@ from app.modules.catalog.schemas import (
     ProductDetail,
     ProductListItem,
     ProviderRef,
+    StoreRef,
     VariantOut,
 )
 from app.modules.images.schemas import ImageOut
 from app.modules.images.service import product_galleries
 from app.modules.images.settings import ImageSettings, load_image_settings
 from app.modules.reviews.models import RatingAggregate
+from app.modules.stores.models import Store
 
 PUBLIC_STATUSES = (ProductStatus.ACTIVE,)
 LISTING_VARIANT = "medium"
@@ -73,9 +75,20 @@ class CatalogService:
         )
 
     async def _offers(self, product_id: uuid.UUID, *, active_only: bool) -> list[OfferOut]:
+        rows = await self.repo.offers_for_product(product_id, active_only=active_only)
+        store_ids = {o.store_id for o, _ in rows if o.store_id}
+        stores = (
+            {s.id: s for s in await self.repo.session.scalars(select(Store).where(Store.id.in_(store_ids)))}
+            if store_ids
+            else {}
+        )
         return [
-            OfferOut.from_orm_with(o, provider=ProviderRef.model_validate(prov))
-            for o, prov in await self.repo.offers_for_product(product_id, active_only=active_only)
+            OfferOut.from_orm_with(
+                o,
+                provider=ProviderRef.model_validate(prov),
+                store=StoreRef.model_validate(stores[o.store_id]) if o.store_id in stores else None,
+            )
+            for o, prov in rows
         ]
 
     # Public ------------------------------------------------------------------

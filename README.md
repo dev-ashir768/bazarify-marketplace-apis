@@ -114,7 +114,14 @@ GET /api/v1/media/{image_id}/{variant}
 - Security: https only, provider `allowed_image_domains` allowlist, public-IP check on every redirect
   hop, streaming size limit, header-level dimension check before decoding (decompression bombs).
 - Quality statuses: `approved`, `low_resolution`, `blurry`, `invalid`, `inaccessible`, `processing`,
-  `processing_failed`. Near-duplicate photos of the same product are hidden (perceptual hash).
+  `processing_failed`.
+- **Better images**: a low-res/blurry image triggers a search for a larger version - adapter rules
+  (`image_upgrade_candidates`) plus generic CDN rules (Shopify `_200x200`, WordPress `-150x150`,
+  `?w=`/`?h=` resizers). A candidate is used only if it passes the same security checks and has
+  >= 1.5x the pixels (`upgraded_url`); if it later disappears the original is used again. Checked at
+  most weekly per image.
+- Near-duplicates (same photo from several vendors) show only the **best** copy (quality, then
+  resolution, then admin order). Galleries list an admin-chosen primary first, then good images.
 - Admins change quality/TTL/limits/profiles at runtime: `PUT /api/v1/admin/images/settings`.
 
 ## Search (OpenSearch)
@@ -181,6 +188,24 @@ Admin: /admin/ranking-rules, /admin/products/{id}/ranking (explain), /admin/rank
   is ordered by rank.
 - Related ("also viewed"): same visitor + same day co-occurrence, cosine-scored, every 6h;
   sessions touching > 50 products/day are ignored. Each run is recorded in `model_versions`.
+
+## Stores
+
+Providers that host several sellers expose stores (`supports_stores` + `list_stores()` on the
+adapter); products reference them via `store_external_id`.
+
+```
+GET /stores?q=&city=          storefronts (active only) with product counts
+GET /stores/{slug}            store page; its products: GET /products/search?store=<slug>
+Admin: GET /admin/stores, PATCH /admin/stores/{id}  {name, city, description, logo_url, hidden}
+```
+
+- Stores sync at the start of each normalize run; offers are linked to their store ("sold by" on
+  product offers).
+- A store the provider stops listing becomes `closed` (reopens automatically); an admin can hide a
+  store (`hidden`, never changed by sync). Offers of non-active stores are switched off
+  (`store_blocked`), so the products vanish from listings, search and checkout - and exactly those
+  offers come back when the store is active again. Admin-edited store fields are locked.
 
 ## Checkout & orders (cash on delivery)
 

@@ -10,24 +10,48 @@ Heavy Pillow work runs in a thread so the event loop stays responsive.
 import asyncio
 import uuid
 from collections.abc import Iterable, Sequence
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from PIL import Image
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
 from app.modules.catalog.models import Product, ProductOffer, ProductVariant
 from app.modules.images.cache import ImageCache
-from app.modules.images.fetcher import FetchError, TooLargeError, fetch_image
+from app.modules.images.fetcher import FetchError, FetchResult, TooLargeError, fetch_image
 from app.modules.images.models import ProcessingStatus, ProductImage, QualityStatus
-from app.modules.images.processing import InvalidImageError, hamming, inspect, render_variant
+from app.modules.images.processing import Inspection, InvalidImageError, hamming, inspect, render_variant
 from app.modules.images.processing import supported_variants as compute_supported
 from app.modules.images.settings import ImageSettings
 from app.modules.images.storage.base import ImageStorage
+from app.modules.images.upgrade import upgrade_candidates
+from app.modules.providers.adapters.registry import get_adapter_class
 from app.modules.providers.models import Provider
 
 log = get_logger(__name__)
 
 NEAR_DUPLICATE_BITS = 4  # dHash hamming distance treated as "same picture"
+UPGRADEABLE = (QualityStatus.LOW_RESOLUTION, QualityStatus.BLURRY)
+UPGRADE_MIN_GAIN = 1.5  # a replacement must have at least 1.5x the pixels
+UPGRADE_RECHECK = timedelta(days=7)
+_QUALITY_RANK = {QualityStatus.APPROVED: 0, QualityStatus.LOW_RESOLUTION: 1, QualityStatus.BLURRY: 1}
+
+
+def _rank(info: Inspection) -> tuple[int, int]:
+    return (_QUALITY_RANK.get(info.quality_status, 2), -(info.width * info.height))
+
+
+def _keep_order(img: ProductImage) -> tuple[int, int, int]:
+    area = (img.original_width or 0) * (img.original_height or 0)
+    return (_QUALITY_RANK.get(img.quality_status, 2), -area, img.sort_order)
+
+
+def _upgrade_due(img: ProductImage) -> bool:
+    checked = img.upgrade_checked_at
+    return checked is None or datetime.now(UTC) - checked > UPGRADE_RECHECK
+
+
 UNUSABLE = (QualityStatus.INVALID, QualityStatus.INACCESSIBLE, QualityStatus.PROCESSING_FAILED)
 
 
@@ -70,14 +94,16 @@ class ImagePipeline:
         img.processing_status = ProcessingStatus.PROCESSING
         await self.s.flush()
         try:
-            fetched = await fetch_image(
-                img.provider_image_url,
-                allowed_domains=domains,
-                max_bytes=self.settings.max_input_bytes,
-                etag=img.source_etag if revalidate else None,
-                last_modified=img.source_last_modified if revalidate else None,
-                transport=self.transport,  # type: ignore[arg-type]
-            )
+            try:
+                fetched = await self._fetch(
+                    img.upgraded_url or img.provider_image_url, domains, img if revalidate else None
+                )
+            except FetchError:
+                if not img.upgraded_url:
+                    raise
+                # The larger copy went away: fall back to the provider's original URL.
+                img.upgraded_url = None
+                fetched = await self._fetch(img.provider_image_url, domains, None)
             img.last_checked_at = func.now()
             if fetched.not_modified:
                 img.processing_status = ProcessingStatus.DONE
@@ -91,6 +117,13 @@ class ImagePipeline:
         except Exception as exc:
             log.exception("image_processing_failed", image_id=str(image_id))
             return await self._fail(img, QualityStatus.PROCESSING_FAILED, repr(exc), ProcessingStatus.FAILED)
+
+        if info.quality_status in UPGRADEABLE and img.upgraded_url is None and _upgrade_due(img):
+            img.upgrade_checked_at = func.now()
+            better = await self._find_upgrade(img, provider, domains, info.width * info.height)
+            if better is not None:
+                img.upgraded_url, fetched, info, decoded = better
+                log.info("image_upgraded", image_id=str(img.id), url=img.upgraded_url[:200])
 
         old_hash = img.content_hash
         img.source_etag, img.source_last_modified = fetched.etag, fetched.last_modified
@@ -126,6 +159,40 @@ class ImagePipeline:
         await self._mark_near_duplicate(img)
         return img
 
+    async def _fetch(self, url: str, domains: list[str], conditional: ProductImage | None) -> FetchResult:
+        return await fetch_image(
+            url,
+            allowed_domains=domains,
+            max_bytes=self.settings.max_input_bytes,
+            etag=conditional.source_etag if conditional else None,
+            last_modified=conditional.source_last_modified if conditional else None,
+            transport=self.transport,  # type: ignore[arg-type]
+        )
+
+    async def _find_upgrade(
+        self, img: ProductImage, provider: Provider | None, domains: list[str], current_area: int
+    ) -> tuple[str, FetchResult, Inspection, Image.Image] | None:
+        """Try larger versions of a low-res/blurry image; return the best genuinely better one."""
+        provider_rules = (
+            get_adapter_class(provider.adapter_key).image_upgrade_candidates(img.provider_image_url)
+            if provider
+            else []
+        )
+        best: tuple[str, FetchResult, Inspection, Image.Image] | None = None
+        for url in upgrade_candidates(img.provider_image_url, provider_rules):
+            try:
+                fetched = await self._fetch(url, domains, None)
+                assert fetched.data is not None
+                info, decoded = await asyncio.to_thread(inspect, fetched.data, self.settings)
+            except (FetchError, InvalidImageError, TooLargeError, AssertionError):
+                continue  # candidate doesn't exist / isn't allowed / isn't an image
+            area = info.width * info.height
+            if info.quality_status == QualityStatus.INVALID or area < current_area * UPGRADE_MIN_GAIN:
+                continue
+            if best is None or _rank(info) < _rank(best[2]):
+                best = (url, fetched, info, decoded)
+        return best
+
     async def _fail(
         self, img: ProductImage, quality: QualityStatus, message: str, processing: ProcessingStatus
     ) -> ProductImage:
@@ -137,6 +204,8 @@ class ImagePipeline:
         return img
 
     async def _mark_near_duplicate(self, img: ProductImage) -> None:
+        """Same picture more than once (e.g. two vendors' copies): show only the best copy -
+        highest quality, then most pixels, then the admin's order - and hide the rest."""
         if not img.perceptual_hash:
             return
         siblings = await self.s.scalars(
@@ -144,17 +213,17 @@ class ImagePipeline:
                 ProductImage.product_id == img.product_id,
                 ProductImage.id != img.id,
                 ProductImage.is_active.is_(True),
-                ProductImage.duplicate_of_id.is_(None),
                 ProductImage.perceptual_hash.is_not(None),
-                ProductImage.sort_order < img.sort_order,  # keep the earlier one
             )
         )
-        img.duplicate_of_id = None
-        for other in siblings:
-            assert other.perceptual_hash
-            if hamming(other.perceptual_hash, img.perceptual_hash) <= NEAR_DUPLICATE_BITS:
-                img.duplicate_of_id = other.id
-                break
+        group = [img] + [
+            o
+            for o in siblings
+            if hamming(o.perceptual_hash or "0", img.perceptual_hash) <= NEAR_DUPLICATE_BITS
+        ]
+        keeper = min(group, key=_keep_order)
+        for member in group:
+            member.duplicate_of_id = None if member is keeper else keeper.id
 
 
 async def sync_product_images(session: AsyncSession, product_ids: Iterable[uuid.UUID]) -> list[uuid.UUID]:
@@ -225,7 +294,16 @@ async def product_galleries(
             ProductImage.duplicate_of_id.is_(None),
             ProductImage.quality_status.not_in(UNUSABLE),
         )
-        .order_by(ProductImage.product_id, ProductImage.is_primary.desc(), ProductImage.sort_order)
+        .order_by(
+            ProductImage.product_id,
+            ProductImage.is_primary.desc(),  # admin's choice always wins
+            case(
+                (ProductImage.quality_status == QualityStatus.APPROVED, 0),
+                (ProductImage.quality_status.in_(UPGRADEABLE), 1),
+                else_=2,
+            ),
+            ProductImage.sort_order,
+        )
     )
     for img in rows:
         out[img.product_id].append(img)

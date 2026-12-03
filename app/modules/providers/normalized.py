@@ -70,3 +70,13 @@ class NormalizedProduct(BaseModel):
         if len(ids) != len(set(ids)):
             raise ValueError("variants must have unique external_variant_id")
         return self
+
+
+class NormalizedStore(BaseModel):
+    """A seller/storefront inside a provider (for providers that host several stores)."""
+
+    external_id: str = Field(min_length=1, max_length=255)
+    name: str = Field(min_length=1, max_length=200)
+    city: str | None = Field(default=None, max_length=80)
+    description: str | None = Field(default=None, max_length=2000)
+    logo_url: HttpUrl | None = None

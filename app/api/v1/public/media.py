@@ -112,6 +112,6 @@ async def serve_image(image_id: uuid.UUID, variant: str, request: Request, sessi
     if img.quality_status != QualityStatus.INACCESSIBLE and img.provider_image_url:
         # Original from the provider while we build the optimized copy. Not cached by browsers.
         return RedirectResponse(
-            img.provider_image_url, status_code=302, headers={"Cache-Control": "no-store"}
+            img.upgraded_url or img.provider_image_url, status_code=302, headers={"Cache-Control": "no-store"}
         )
     return _fallback()
