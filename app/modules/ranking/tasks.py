@@ -4,6 +4,7 @@ import asyncio
 from typing import Any
 
 from app.core.db import worker_sessionmaker
+from app.modules.analytics.rollup import rollup_daily
 from app.modules.ranking.engine import RankingEngine
 from app.modules.recommendations.jobs import compute_related
 from app.modules.tracking.stats import refresh_product_stats
@@ -47,4 +48,13 @@ def recompute_rankings(category_path: str | None = None) -> dict[str, int]:
 @celery_app.task(name=PREFIX + "compute_related")  # type: ignore[untyped-decorator]
 def compute_related_task() -> int:
     result: int = _run(compute_related)
+    return result
+
+
+@celery_app.task(name=PREFIX + "rollup_daily")  # type: ignore[untyped-decorator]
+def rollup_daily_task(days: int = 2) -> int:
+    async def _go(s: Any) -> int:
+        return await rollup_daily(s, days)
+
+    result: int = _run(_go)
     return result

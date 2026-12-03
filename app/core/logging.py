@@ -31,6 +31,9 @@ def configure_logging(*, json_logs: bool, level: str = "INFO") -> None:
         cache_logger_on_first_use=True,
     )
     logging.basicConfig(stream=sys.stdout, level=level, format="%(message)s")
+    # The OpenSearch client logs a full traceback per failed attempt; our code already logs one
+    # concise warning per fallback, so only let the library through for real errors.
+    logging.getLogger("opensearch").setLevel(logging.ERROR)
 
 
 def get_logger(name: str | None = None) -> structlog.stdlib.BoundLogger:

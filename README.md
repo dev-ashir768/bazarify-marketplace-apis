@@ -182,6 +182,36 @@ Admin: /admin/ranking-rules, /admin/products/{id}/ranking (explain), /admin/rank
 - Related ("also viewed"): same visitor + same day co-occurrence, cosine-scored, every 6h;
   sessions touching > 50 products/day are ignored. Each run is recorded in `model_versions`.
 
+## Administration & analytics
+
+```
+/admin/analytics                         overview (catalog health, moderation queues, 24h traffic)
+/admin/analytics/sync|products|products/{id}|search|recommendations|ranking|images|engagement
+/admin/audit-logs                        every admin mutation (actor, action, resource, status)
+/admin/users  /admin/roles  /admin/permissions
+/admin/brands/{id} (rename) /admin/brands/{id}/merge   /admin/categories/{id} (rename)
+```
+
+- **Audit**: ASGI middleware records every POST/PUT/PATCH/DELETE under `/admin` - including
+  denied attempts - with secrets redacted (passwords, tokens, keys, provider credentials).
+- **RBAC**: permissions are seeded by migrations; create roles from them and assign roles to users.
+  `admin` always has every permission; you can't deactivate yourself or drop your own admin role.
+  Deactivating a user immediately invalidates their tokens.
+- **Analytics** reads `product_daily_stats` (hourly idempotent rollup of events), `search_events`
+  (CTR via `search_id`, zero-result queries), recommendation clicks -> add-to-cart, ranking
+  distribution/movers, sync success rates, image quality and cache usage.
+- `/ready`: 503 if PostgreSQL or Redis is down; OpenSearch is reported as `degraded` (search falls back).
+
+| Permission | Grants |
+|---|---|
+| `providers:read/manage/sync` | provider config, credentials, sync |
+| `catalog:read/manage` | products, mappings, matches, brands, categories, ranking rules, search admin |
+| `images:read/manage` | images, cache, image settings |
+| `reviews:read/moderate` | review queue, reports, imports |
+| `analytics:read` | dashboards |
+| `users:manage` | users, roles |
+| `audit:read` | audit log |
+
 ## Celery queues
 
 | Queue | Work |
@@ -207,4 +237,5 @@ docker compose up -d --build   # runs migrations, then api, workers, beat, nginx
 - [x] Phase 5: OpenSearch search (typo tolerance, SKU/barcode lookup, filters, multi-select facets, suggestions), zero-downtime reindex, DB fallback
 - [x] Phase 6: reviews & ratings (moderation, votes, reports, photos, confidence-adjusted rating, authorized imports)
 - [x] Phase 7: behavior tracking, wishlist, engagement stats, rule-based ranking (explainable, per-category), recommendations
-- [ ] Phase 8: analytics dashboards (search, product, ranking, recommendation, cache), audit logs, admin
+- [x] Phase 8: analytics dashboards, daily rollups, audit log, RBAC/user admin, brand merge, readiness checks
+- [ ] Phase 9: commerce (checkout model pending business decision), payments, ML ranking/recommendations

@@ -2,13 +2,17 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select, update
 
 from app.core.deps import SessionDep, require_permission
-from app.core.exceptions import NotFoundError
-from app.modules.catalog.models import MatchStatus, ProductStatus
+from app.core.exceptions import AppError, NotFoundError
+from app.modules.catalog.models import Brand, Category, MatchStatus, Product, ProductStatus
 from app.modules.catalog.repository import CatalogRepository
 from app.modules.catalog.schemas import (
     AdminProductItem,
+    BrandOut,
+    CategoryOut,
     MatchCandidateDetail,
     OfferHistoryOut,
     OfferMappingOut,
@@ -116,3 +120,66 @@ async def approve_match(
 @router.post("/match-candidates/{candidate_id}/reject", response_model=MatchCandidateDetail)
 async def reject_match(candidate_id: uuid.UUID, user: CanManage, session: SessionDep) -> MatchCandidateDetail:
     return await _svc(session).reject_candidate(candidate_id, user.id)
+
+
+# Brands & categories -----------------------------------------------------------
+class NameIn(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+
+
+class BrandMergeIn(BaseModel):
+    into_brand_id: uuid.UUID
+
+
+@router.patch("/brands/{brand_id}", response_model=BrandOut)
+async def rename_brand(brand_id: uuid.UUID, data: NameIn, _: CanManage, session: SessionDep) -> BrandOut:
+    """Display name only; the slug (used in URLs and filters) stays stable."""
+    brand = await session.get(Brand, brand_id)
+    if not brand:
+        raise NotFoundError("Brand not found")
+    brand.name = data.name.strip()
+    await session.flush()
+    out = BrandOut.model_validate(brand)
+    ids = list(await session.scalars(select(Product.id).where(Product.brand_id == brand_id)))
+    await session.commit()
+    enqueue_search_index(ids)
+    return out
+
+
+@router.post("/brands/{brand_id}/merge", response_model=BrandOut)
+async def merge_brand(brand_id: uuid.UUID, data: BrandMergeIn, _: CanManage, session: SessionDep) -> BrandOut:
+    """Providers spell brands differently ("Audionic" / "Audionic Pakistan"): move every product
+    to the target brand and delete the duplicate. Admin-locked brand choices are respected."""
+    if brand_id == data.into_brand_id:
+        raise AppError("Can't merge a brand into itself")
+    source, target = await session.get(Brand, brand_id), await session.get(Brand, data.into_brand_id)
+    if not source or not target:
+        raise NotFoundError("Brand not found")
+    ids = list(await session.scalars(select(Product.id).where(Product.brand_id == brand_id)))
+    await session.execute(update(Product).where(Product.brand_id == brand_id).values(brand_id=target.id))
+    await session.delete(source)
+    await session.flush()
+    out = BrandOut.model_validate(target)
+    await session.commit()
+    enqueue_search_index(ids)
+    return out
+
+
+@router.patch("/categories/{category_id}", response_model=CategoryOut)
+async def rename_category(
+    category_id: uuid.UUID, data: NameIn, _: CanManage, session: SessionDep
+) -> CategoryOut:
+    """Display name only; slug/path stay stable so links, filters and ranking rules keep working."""
+    category = await session.get(Category, category_id)
+    if not category:
+        raise NotFoundError("Category not found")
+    category.name = data.name.strip()
+    await session.flush()
+    out = CategoryOut.model_validate(category)
+    paths = select(Category.id).where(
+        (Category.path == category.path) | Category.path.startswith(category.path + "/")
+    )
+    ids = list(await session.scalars(select(Product.id).where(Product.category_id.in_(paths))))
+    await session.commit()
+    enqueue_search_index(ids)
+    return out
