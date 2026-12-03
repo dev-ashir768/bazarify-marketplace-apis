@@ -75,7 +75,7 @@ run_sync_job: adapter.iter_products() -> per page: hash diff + upsert provider_r
 **Adding a provider:** create `app/modules/providers/adapters/<name>/adapter.py` subclassing `ProviderAdapter`,
 decorate with `@register_adapter("<name>")`, import it in `adapters/__init__.py`. No core changes.
 
-**First admin:** `uv run python -m app.cli create-admin you@example.com`
+**First super admin:** `uv run python -m app.cli create-super-admin you@example.com`
 
 ## Catalog (normalization)
 
@@ -309,7 +309,7 @@ cp .env.example .env      # APP_ENV=production, fresh SECRET_KEY + CREDENTIALS_E
                           # POSTGRES_*, API_DOMAIN, LETSENCRYPT_EMAIL, production CORS_ORIGINS
 docker compose up -d --build                  # nginx starts with a temporary certificate
 sh docker/init-letsencrypt.sh                 # once, after DNS api.bazarify.app -> VPS IP
-echo "$ADMIN_PASSWORD" | docker compose exec -T api python -m app.cli create-admin you@example.com --password-stdin
+echo "$ADMIN_PASSWORD" | docker compose exec -T api python -m app.cli create-super-admin you@example.com --password-stdin
 curl https://api.bazarify.app/ready           # {"status":"ok","database":"up","redis":"up","search":"up"}
 ```
 
@@ -381,6 +381,17 @@ Locally: `uv run pre-commit install` runs ruff and mypy on every commit.
   (HTML is auto-escaped; text version included).
 - Production: `EMAIL_BACKEND=smtp` + `SMTP_*` (any provider: Brevo, Mailgun, SES, Zoho...). Set
   SPF/DKIM for bazarify.app at the provider, or mail lands in spam.
+
+## Roles, permissions & menus
+
+- `super_admin` (built in) has every permission; it creates other roles (admin, pm, ...) in the
+  portal and assigns permissions + users. `customer` is for shoppers. Nobody can grant more than
+  they have; the last active super admin can't be removed.
+- Permissions: `catalog:*`, `providers:*`, `images:*`, `reviews:*`, `orders:*`, `analytics:read`,
+  `audit:read`, `backups:manage`, `users:manage`, `roles:manage`, `menus:manage`.
+- Menus (`menus` table, any depth) come from the backend: `GET /admin/me` returns the user's
+  permissions and only the menu items they may see. Seeded defaults match the portal sections and
+  are editable by the super admin.
 
 ## Authentication
 

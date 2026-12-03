@@ -97,7 +97,7 @@ async def test_roles_and_users(client: AsyncClient, admin_headers: dict[str, str
     ).status_code == 403  # manage not granted
 
     roles = (await client.get(f"{API}/admin/roles", headers=admin_headers)).json()
-    admin_role = next(x for x in roles if x["name"] == "admin")
+    admin_role = next(x for x in roles if x["name"] == "super_admin")
     assert (
         await client.put(
             f"{API}/admin/roles/{admin_role['id']}/permissions",

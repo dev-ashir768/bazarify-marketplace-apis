@@ -1,4 +1,12 @@
-"""Users, roles and permissions administration (SRS 14 RBAC) + audit log viewer."""
+"""Users, roles and permissions administration (SRS 14 RBAC) + audit log viewer.
+
+Rules
+- `super_admin` has every permission, always; it can't be edited or deleted, and only a
+  super_admin can give or take it. The last active super_admin can't be removed or deactivated.
+- Roles are created by whoever has `roles:manage` (normally only super_admin): e.g. admin, pm.
+- No escalation: you can only grant permissions you have yourself, and only assign/remove
+  roles (or edit roles) whose permissions are all within yours.
+"""
 
 import uuid
 from datetime import datetime
@@ -9,13 +17,14 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import func, or_, select
 
 from app.core.deps import SessionDep, require_permission
-from app.core.exceptions import AppError, ConflictError, NotFoundError
+from app.core.exceptions import AppError, ConflictError, NotFoundError, PermissionDeniedError
 from app.modules.audit.models import AuditLog
-from app.modules.users.models import Permission, Role, User
+from app.modules.users.models import SUPER_ADMIN, SYSTEM_ROLES, Permission, Role, User
 
 router = APIRouter(prefix="/admin", tags=["admin: access & audit"])
 
 CanManageUsers = Annotated[User, Depends(require_permission("users:manage"))]
+CanManageRoles = Annotated[User, Depends(require_permission("roles:manage"))]
 CanReadAudit = Annotated[User, Depends(require_permission("audit:read"))]
 
 
@@ -42,6 +51,11 @@ class RoleIn(BaseModel):
 
 class RolePermissionsIn(BaseModel):
     permission_codes: list[str]
+
+
+class RoleUpdateIn(BaseModel):
+    name: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{2,49}$")
+    permission_codes: list[str] | None = None
 
 
 class AdminUserOut(BaseModel):
@@ -91,12 +105,46 @@ def _user_out(u: User) -> AdminUserOut:
     )
 
 
-async def _permissions(session: SessionDep, codes: list[str]) -> list[Permission]:
+async def _permissions(session: SessionDep, codes: list[str], actor: User) -> list[Permission]:
     perms = list(await session.scalars(select(Permission).where(Permission.code.in_(set(codes)))))
     missing = set(codes) - {p.code for p in perms}
     if missing:
         raise AppError(f"Unknown permissions: {sorted(missing)}")
+    beyond = {p.code for p in perms if not actor.has_permission(p.code)}
+    if beyond:
+        raise PermissionDeniedError(f"You can't grant permissions you don't have: {sorted(beyond)}")
     return perms
+
+
+def _can_handle_role(actor: User, role: Role) -> bool:
+    """May `actor` assign/remove/edit this role? (never escalates beyond their own access)"""
+    if actor.is_super_admin:
+        return True
+    if role.name == SUPER_ADMIN:
+        return False
+    return all(actor.has_permission(p.code) for p in role.permissions)
+
+
+async def _editable_role(session: SessionDep, role_id: uuid.UUID, actor: User) -> Role:
+    role = await session.get(Role, role_id)
+    if not role:
+        raise NotFoundError("Role not found")
+    if role.name in SYSTEM_ROLES:
+        raise AppError(f"The {role.name} role is built in and can't be changed")
+    if not _can_handle_role(actor, role):
+        raise PermissionDeniedError("This role has permissions you don't have")
+    return role
+
+
+async def _active_super_admins(session: SessionDep) -> int:
+    return (
+        await session.scalar(
+            select(func.count())
+            .select_from(User)
+            .where(User.is_active.is_(True), User.roles.any(Role.name == SUPER_ADMIN))
+        )
+        or 0
+    )
 
 
 @router.get("/permissions", response_model=list[PermissionOut])
@@ -113,10 +161,12 @@ async def list_roles(_: CanManageUsers, session: SessionDep) -> list[RoleOut]:
 
 
 @router.post("/roles", response_model=RoleOut, status_code=status.HTTP_201_CREATED)
-async def create_role(data: RoleIn, _: CanManageUsers, session: SessionDep) -> RoleOut:
+async def create_role(data: RoleIn, actor: CanManageRoles, session: SessionDep) -> RoleOut:
+    if data.name in SYSTEM_ROLES:
+        raise AppError(f"{data.name} is a built-in role")
     if await session.scalar(select(Role).where(Role.name == data.name)):
         raise ConflictError("Role already exists")
-    role = Role(name=data.name, permissions=await _permissions(session, data.permission_codes))
+    role = Role(name=data.name, permissions=await _permissions(session, data.permission_codes, actor))
     session.add(role)
     await session.flush()
     return RoleOut.model_validate(role)
@@ -124,16 +174,35 @@ async def create_role(data: RoleIn, _: CanManageUsers, session: SessionDep) -> R
 
 @router.put("/roles/{role_id}/permissions", response_model=RoleOut)
 async def set_role_permissions(
-    role_id: uuid.UUID, data: RolePermissionsIn, _: CanManageUsers, session: SessionDep
+    role_id: uuid.UUID, data: RolePermissionsIn, actor: CanManageRoles, session: SessionDep
 ) -> RoleOut:
-    role = await session.get(Role, role_id)
-    if not role:
-        raise NotFoundError("Role not found")
-    if role.name == "admin":
-        raise AppError("The admin role always has every permission")
-    role.permissions = await _permissions(session, data.permission_codes)
+    role = await _editable_role(session, role_id, actor)
+    role.permissions = await _permissions(session, data.permission_codes, actor)
     await session.flush()
     return RoleOut.model_validate(role)
+
+
+@router.patch("/roles/{role_id}", response_model=RoleOut)
+async def update_role(
+    role_id: uuid.UUID, data: RoleUpdateIn, actor: CanManageRoles, session: SessionDep
+) -> RoleOut:
+    role = await _editable_role(session, role_id, actor)
+    if data.name and data.name != role.name:
+        if data.name in SYSTEM_ROLES or await session.scalar(select(Role.id).where(Role.name == data.name)):
+            raise ConflictError("Role name already in use")
+        role.name = data.name
+    if data.permission_codes is not None:
+        role.permissions = await _permissions(session, data.permission_codes, actor)
+    await session.flush()
+    return RoleOut.model_validate(role)
+
+
+@router.delete("/roles/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_role(role_id: uuid.UUID, actor: CanManageRoles, session: SessionDep) -> None:
+    """Users holding the role simply lose it (and whatever it allowed)."""
+    role = await _editable_role(session, role_id, actor)
+    await session.delete(role)
+    await session.flush()
 
 
 @router.get("/users", response_model=Page[AdminUserOut])
@@ -163,17 +232,33 @@ async def update_user(
     user = await session.get(User, user_id)
     if not user:
         raise NotFoundError("User not found")
-    if user.id == admin.id and (
-        data.is_active is False or (data.roles is not None and "admin" not in data.roles)
-    ):
-        raise AppError("You can't deactivate yourself or remove your own admin role")
-    if data.is_active is not None:
-        user.is_active = data.is_active
+    if user.is_super_admin and not admin.is_super_admin:
+        raise PermissionDeniedError("Only a super admin can change a super admin")
+    if user.id == admin.id and data.is_active is False:
+        raise AppError("You can't deactivate yourself")
     if data.roles is not None:
+        if not admin.has_permission("roles:manage"):
+            raise PermissionDeniedError("Missing permission: roles:manage")
         roles = list(await session.scalars(select(Role).where(Role.name.in_(set(data.roles)))))
         missing = set(data.roles) - {r.name for r in roles}
         if missing:
             raise AppError(f"Unknown roles: {sorted(missing)}")
+        current = {r.name: r for r in user.roles}
+        new = {r.name: r for r in roles}
+        changed = [r for n, r in (current | new).items() if (n in current) != (n in new)]
+        denied = sorted(r.name for r in changed if not _can_handle_role(admin, r))
+        if denied:
+            raise PermissionDeniedError(f"You can't assign or remove these roles: {denied}")
+        if user.id == admin.id and SUPER_ADMIN in current and SUPER_ADMIN not in new:
+            raise AppError("You can't remove your own super admin role")
+    losing_super = user.is_super_admin and (
+        data.is_active is False or (data.roles is not None and SUPER_ADMIN not in data.roles)
+    )
+    if losing_super and user.is_active and await _active_super_admins(session) <= 1:
+        raise AppError("At least one active super admin must remain")
+    if data.is_active is not None:
+        user.is_active = data.is_active
+    if data.roles is not None:
         user.roles = roles
     await session.flush()
     return _user_out(user)

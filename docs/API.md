@@ -143,6 +143,46 @@ vendor problem; show "processing"). Each vendor part has its own `state` and `tr
 
 ## 7. Admin (portal)
 
+### Login, permissions and menus
+
+```
+GET /admin/me      (Bearer) -> {id, email, roles, is_super_admin, permissions[], menus[tree]}
+```
+
+- Call `/admin/me` right after login. **403 = not a portal user** (a customer): show "no access".
+- Draw the sidebar from `menus`: each item is `{key, title, icon, path, children[]}`, sorted, any
+  depth. Items the user may not use are already removed. A group has `path: null`.
+- Use `permissions` to show/hide buttons (e.g. show "Cancel order" only with `orders:manage`).
+  The API checks again on every request, so hiding is only for the UI.
+
+### Roles
+
+- **super_admin**: everything, always. Built in; can't be edited or deleted. Only a super admin
+  can give or remove it, and the last active one can't be removed. Create the first one with
+  `python -m app.cli create-super-admin you@example.com`.
+- Other roles (admin, pm, ...) are created by the super admin:
+  `POST /admin/roles {name, permission_codes}`, `PATCH /admin/roles/{id} {name?, permission_codes?}`,
+  `DELETE /admin/roles/{id}`; list with `GET /admin/roles`, `GET /admin/permissions`.
+- Assign: `PATCH /admin/users/{id} {roles: [...]}` (needs `roles:manage`; activate/deactivate needs
+  `users:manage`).
+- No escalation: anyone can only grant permissions they have and assign roles within their own
+  access. 403 with a message explains which part was refused.
+
+### Menu editor (`menus:manage`)
+
+```
+GET    /admin/menus                    full tree, inactive items included
+POST   /admin/menus                    {key, title, icon?, path?, permission_code?, parent_id?, sort_order?, is_active?}
+PATCH  /admin/menus/{id}               any of the above (parent_id: null = top level)
+PUT    /admin/menus/order              [{id, parent_id, sort_order}, ...]  (drag-and-drop save)
+DELETE /admin/menus/{id}               removes the item and everything under it
+```
+
+A menu is visible when it's active and the user has its `permission_code` (none = all portal
+users). Give a role a permission and its menus appear automatically.
+
+### Areas
+
 All admin endpoints are under `/admin/*` and need a user with the right permission (see
 `GET /admin/permissions`). Every change is written to the audit log. Main areas: providers & sync,
 products/brands/categories/stores, match review, images, reviews moderation, orders, ranking rules,

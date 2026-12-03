@@ -15,7 +15,7 @@ async def test_create_admin_new_and_existing_user(client: AsyncClient, sessionma
     profile = await client.get(
         "/api/v1/users/profile", headers={"Authorization": f"Bearer {tokens['access_token']}"}
     )
-    assert "admin" in profile.json()["roles"]
+    assert "super_admin" in profile.json()["roles"]
 
     existing = f"cli-{uuid.uuid4().hex[:8]}@example.com"
     await client.post("/api/v1/auth/register", json={"email": existing, "password": "customer-pass-1"})
@@ -26,4 +26,4 @@ async def test_create_admin_new_and_existing_user(client: AsyncClient, sessionma
     profile = await client.get(
         "/api/v1/users/profile", headers={"Authorization": f"Bearer {tokens['access_token']}"}
     )
-    assert sorted(profile.json()["roles"]) == ["admin", "customer"]
+    assert sorted(profile.json()["roles"]) == ["customer", "super_admin"]

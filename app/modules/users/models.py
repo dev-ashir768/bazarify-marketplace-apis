@@ -6,6 +6,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, TimestampMixin
 
+SUPER_ADMIN = "super_admin"  # every permission, always; can't be edited or deleted
+CUSTOMER = "customer"  # website shoppers (no portal access)
+SYSTEM_ROLES = frozenset({SUPER_ADMIN, CUSTOMER})
+
 user_roles = Table(
     "user_roles",
     Base.metadata,
@@ -48,8 +52,15 @@ class User(TimestampMixin, Base):
     roles: Mapped[list[Role]] = relationship(secondary=user_roles, lazy="selectin")
 
     @property
+    def is_super_admin(self) -> bool:
+        return any(r.name == SUPER_ADMIN for r in self.roles)
+
+    @property
     def permission_codes(self) -> set[str]:
         return {p.code for r in self.roles for p in r.permissions}
+
+    def has_permission(self, code: str) -> bool:
+        return self.is_super_admin or code in self.permission_codes
 
 
 class RefreshToken(Base):

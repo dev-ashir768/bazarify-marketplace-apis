@@ -66,7 +66,7 @@ VisitorSession = Annotated[str | None, Depends(get_session_id)]
 
 def require_permission(code: str) -> Callable[[User], Awaitable[User]]:
     async def _guard(user: CurrentUser) -> User:
-        if "admin" not in {r.name for r in user.roles} and code not in user.permission_codes:
+        if not user.has_permission(code):
             raise PermissionDeniedError(f"Missing permission: {code}")
         return user
 

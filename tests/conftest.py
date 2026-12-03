@@ -87,7 +87,7 @@ async def sessionmaker() -> AsyncIterator[Any]:
 
 @pytest.fixture
 async def admin_headers(client: AsyncClient, sessionmaker: Any) -> dict[str, str]:
-    """Registers a fresh user, grants the admin role, returns auth headers."""
+    """Registers a fresh user, grants the super_admin role, returns auth headers."""
     from app.modules.users.repository import UserRepository
 
     email = f"admin-{uuid.uuid4().hex[:8]}@example.com"
@@ -96,7 +96,7 @@ async def admin_headers(client: AsyncClient, sessionmaker: Any) -> dict[str, str
     async with sessionmaker() as s:
         repo = UserRepository(s)
         user = await repo.get_by_email(email)
-        role = await repo.get_role("admin")
+        role = await repo.get_role("super_admin")
         assert user and role
         user.roles.append(role)
         await s.commit()
