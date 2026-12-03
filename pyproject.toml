@@ -25,6 +25,7 @@ dependencies = [
     "structlog>=26.1.0",
     "tenacity>=9.2.1",
     "uvicorn[standard]>=0.55.0",
+    "sentry-sdk[celery,fastapi]>=3.0.2",
 ]
 
 [dependency-groups]

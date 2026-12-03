@@ -241,6 +241,43 @@ analytics, audit logging, rate limits, and redeploying the API without restartin
 - Back up the `pgdata` and `review-images` volumes. `image-cache` and `osdata` are rebuildable
   (cache regenerates; `POST /api/v1/admin/search/reindex` rebuilds search).
 
+## Backups
+
+The `backup` service runs `docker/backup.sh` daily at `BACKUP_AT` (UTC, default 02:30): a
+compressed `pg_dump` + the review-image volume, verified (`pg_restore --list`, SHA-256) and
+published atomically. Keeps `BACKUP_KEEP_DAILY` (7) daily and `BACKUP_KEEP_WEEKLY` (4) Sunday
+copies (hard-linked). Each run appears in `GET /admin/system/health` -> `jobs.last_runs.backup`.
+
+```bash
+docker compose exec backup sh /usr/local/bin/backup.sh now          # ad-hoc backup
+docker compose exec backup ls /backups/daily                         # list
+docker compose stop api worker-sync worker-images beat               # restore (destructive):
+docker compose run --rm -e CONFIRM=yes backup sh /usr/local/bin/restore.sh daily/<timestamp>
+docker compose up -d && curl -X POST .../api/v1/admin/search/reindex  # then rebuild search
+```
+
+Restore was drill-tested (delete/alter data -> restore -> data and review photos back).
+**Set `BACKUP_DIR` to a host path and copy it off the VPS** (rsync/rclone) - a backup on the same
+disk doesn't survive losing the VPS.
+
+## Monitoring
+
+- `GET /admin/system/health`: disk per filesystem (warning/critical at `DISK_WARN_PCT`/
+  `DISK_CRITICAL_PCT`), database and largest tables, Redis memory and queue backlogs, OpenSearch
+  health + disk (it goes read-only at 95%), last runs of ranking/recommendations/backups.
+- `check_disk` (every 15 min) logs warnings/errors; at critical it evicts half of the disposable
+  image cache.
+- Errors: set `SENTRY_DSN` (Sentry or self-hosted GlitchTip) and `APP_VERSION` (e.g. git SHA).
+  Events are scrubbed: no cookies, auth headers, bodies, query strings or user IPs/emails.
+- Every failed/retried Celery task is logged as `task_failed` / `task_retry` (JSON logs in prod).
+
+## CI
+
+`.github/workflows/ci.yml` (push/PR): ruff + format + mypy; migrations up, `alembic check`,
+down to base and up again; full test suite with coverage against real Postgres, Redis and
+OpenSearch; Docker image build and compose validation; `shellcheck` on ops scripts.
+Locally: `uv run pre-commit install` runs ruff and mypy on every commit.
+
 ## Authentication
 
 - Access tokens: 15 min. Refresh tokens: 30 days, stored server-side, **rotated on every refresh**

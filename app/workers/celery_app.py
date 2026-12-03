@@ -1,12 +1,39 @@
 """Celery app. Separate queues so image work never blocks provider sync (SRS 19)."""
 
+from typing import Any
+
 from celery import Celery
+from celery.signals import task_failure, task_retry, worker_process_init
 from kombu import Queue  # type: ignore[attr-defined]
 
 import app.models  # noqa: F401 - load every model so FKs across modules resolve
 from app.core.config import get_settings
+from app.core.logging import configure_logging, get_logger
+from app.core.monitoring import init_monitoring
 
 settings = get_settings()
+configure_logging(json_logs=settings.is_production)
+init_monitoring("worker")
+log = get_logger("celery")
+
+
+@worker_process_init.connect  # type: ignore[untyped-decorator]
+def _init_child(**_: Any) -> None:
+    init_monitoring("worker")  # prefork children need their own client
+
+
+@task_failure.connect  # type: ignore[untyped-decorator]
+def _on_failure(
+    sender: Any = None, task_id: str | None = None, exception: BaseException | None = None, **_: Any
+) -> None:
+    # Structured, greppable record of every failed task (Sentry also captures it when enabled).
+    log.error("task_failed", task=getattr(sender, "name", None), task_id=task_id, error=repr(exception)[:500])
+
+
+@task_retry.connect  # type: ignore[untyped-decorator]
+def _on_retry(sender: Any = None, reason: Any = None, **_: Any) -> None:
+    log.warning("task_retry", task=getattr(sender, "name", None), reason=str(reason)[:300])
+
 
 celery_app = Celery("marketplace", broker=str(settings.redis_url), backend=str(settings.redis_url))
 celery_app.conf.update(
@@ -38,6 +65,8 @@ celery_app.conf.update(
         },
         # Engagement aggregates (popularity, trending) from tracked events.
         "product-stats": {"task": "app.modules.ranking.tasks.refresh_product_stats", "schedule": 900.0},
+        # Disk usage thresholds (frees image cache when critical).
+        "check-disk": {"task": "app.modules.ranking.tasks.check_disk", "schedule": 900.0},
         # Remove long-expired refresh tokens.
         "prune-refresh-tokens": {
             "task": "app.modules.ranking.tasks.prune_refresh_tokens",

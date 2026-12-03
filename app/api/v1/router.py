@@ -8,6 +8,7 @@ from app.api.v1.admin import providers as admin_providers
 from app.api.v1.admin import ranking as admin_ranking
 from app.api.v1.admin import reviews as admin_reviews
 from app.api.v1.admin import search as admin_search
+from app.api.v1.admin import system as admin_system
 from app.api.v1.public import auth, media, products, recommendations, reviews, search, tracking, users
 
 api_router = APIRouter()
@@ -27,3 +28,4 @@ api_router.include_router(admin_reviews.router)
 api_router.include_router(admin_ranking.router)
 api_router.include_router(admin_analytics.router)
 api_router.include_router(admin_access.router)
+api_router.include_router(admin_system.router)

@@ -2,18 +2,25 @@
 (queue: default)."""
 
 import asyncio
+from dataclasses import asdict
 from typing import Any
 
 from app.core.db import worker_sessionmaker
+from app.core.logging import get_logger
 from app.modules.analytics.rollup import rollup_daily
+from app.modules.images.cache import ImageCache
+from app.modules.images.settings import load_image_settings
+from app.modules.images.storage.local_fs import get_storage
 from app.modules.ranking.engine import RankingEngine
 from app.modules.recommendations.jobs import compute_related
+from app.modules.system.health import check_disk
 from app.modules.tracking.stats import refresh_product_stats
 from app.modules.users.service import prune_refresh_tokens
 from app.workers.celery_app import celery_app
 from app.workers.dispatch import enqueue_search_index
 
 PREFIX = "app.modules.ranking.tasks."
+log = get_logger(__name__)
 
 
 def _run(fn: Any) -> Any:
@@ -66,3 +73,23 @@ def rollup_daily_task(days: int = 2) -> int:
 def prune_refresh_tokens_task() -> int:
     result: int = _run(prune_refresh_tokens)
     return result
+
+
+@celery_app.task(name=PREFIX + "check_disk")  # type: ignore[untyped-decorator]
+def check_disk_task() -> dict[str, Any]:
+    """Warn on full disks; if critical, free half of the (disposable) image cache."""
+    critical = check_disk()
+    if not critical:
+        return {"critical": 0}
+
+    async def _free(s: Any) -> dict[str, int]:
+        settings = await load_image_settings(s)
+        cache = ImageCache(s, get_storage(), settings)
+        usage = await cache.usage_bytes()
+        emergency = settings.model_copy(update={"cache_max_gb": max(usage / 2, 1) / 1024**3})
+        result = await ImageCache(s, get_storage(), emergency).cleanup()
+        return asdict(result)
+
+    freed = _run(_free)
+    log.error("disk_critical_cache_evicted", **freed)
+    return {"critical": len(critical), **freed}

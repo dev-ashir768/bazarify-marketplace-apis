@@ -39,6 +39,13 @@ class Settings(BaseSettings):
     match_auto_threshold: float = Field(default=0.9, ge=0, le=1)
     match_review_threshold: float = Field(default=0.6, ge=0, le=1)
 
+    # Monitoring (SRS 21). Sentry is optional: unset DSN = disabled (self-hosted GlitchTip works too).
+    sentry_dsn: SecretStr | None = None
+    sentry_traces_sample_rate: float = Field(default=0.0, ge=0, le=1)
+    app_version: str = "dev"  # set by the deploy (e.g. git SHA) to tag errors with a release
+    disk_warn_pct: float = Field(default=80, gt=0, le=100)
+    disk_critical_pct: float = Field(default=90, gt=0, le=100)
+
     # Request rate limits (Redis). Only ever disabled in the test suite.
     rate_limits_enabled: bool = True
 
