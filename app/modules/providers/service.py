@@ -1,10 +1,13 @@
 """Admin-facing provider operations: CRUD, credentials, starting sync jobs, scheduling."""
 
+import enum
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
 
-from pydantic import ValidationError
+from pydantic import SecretBytes, SecretStr, ValidationError
 from sqlalchemy.exc import IntegrityError
 
 from app.core.crypto import encrypt_json
@@ -69,7 +72,7 @@ class ProviderService:
             # Report field names only, never values (they may be secrets).
             fields = sorted({".".join(map(str, e["loc"])) for e in exc.errors()})
             raise AppError(f"Invalid config for adapter '{provider.adapter_key}': {fields}") from None
-        await self.repo.save_config(provider.id, encrypt_json(validated.model_dump(mode="json")))
+        await self.repo.save_config(provider.id, encrypt_json(_plain(validated.model_dump())))
 
     async def start_job(
         self,
@@ -110,6 +113,25 @@ class ProviderService:
             except ConflictError:
                 continue
         return jobs
+
+
+def _plain(value: Any) -> Any:
+    """JSON-safe dump that keeps secret values (model_dump(mode="json") would mask SecretStr as
+    '**********' and the real token would be lost). The result is encrypted before storage."""
+    if isinstance(value, SecretStr | SecretBytes):
+        secret = value.get_secret_value()
+        return secret.decode() if isinstance(secret, bytes) else secret
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_plain(v) for v in value]
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, enum.Enum):
+        return value.value
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    return str(value)
 
 
 def _due_sync_type(p: Provider, now: datetime) -> SyncType | None:

@@ -75,6 +75,30 @@ run_sync_job: adapter.iter_products() -> per page: hash diff + upsert provider_r
 **Adding a provider:** create `app/modules/providers/adapters/<name>/adapter.py` subclassing `ProviderAdapter`,
 decorate with `@register_adapter("<name>")`, import it in `adapters/__init__.py`. No core changes.
 
+### Orio (vendor directory)
+
+Orio OMS hosts ~6,000 vendors (only ~200 have products). Admins pick which ones to sell:
+
+```
+POST /admin/sources {code:"orio", name, token}        once; token stored encrypted
+POST /admin/sources/{id}/refresh                      vendor directory (also daily by beat)
+GET  /admin/sources/{id}/vendors?has_products=true&q= vendors (name/id/store search), most products first
+GET  /admin/sources/{id}/vendors/{vid}?live=true      the vendor's stores (fresh counts)
+POST /admin/sources/{id}/vendors/{vid}/import {store_ids, delivery_fee, name?}
+     -> creates provider "orio_or_xxxxx" (adapter "orio") + first full sync of those stores
+PUT  /admin/sources/{id}/vendors/{vid}/stores {store_ids}   change stores (removed stores' products go)
+POST /admin/sources/{id}/vendors/{vid}/sync                 sync now
+PATCH /admin/sources/{id} {token}                     rotate token (also updates imported vendors)
+```
+
+- After import the vendor is a normal provider (resynced every 6 h; stores, catalog, search).
+- Mapping (`adapters/orio/adapter.py`): `id` -> product id (SKUs repeat), `price` / `compare_at_price`
+  (/`sale_price` when `on_sale=Y`), weight kg -> g, image -> `https://oms.getorio.com/uploads/<acno>/<image>`,
+  store = `customer_platform_id`. Vendor name: business name, else its largest store's name.
+- Not in Orio's API yet: stock quantity (listed = in stock), variants (one row per product),
+  category/brand/description, extra images, orders (`supports_orders = False`, so Orio products
+  can't be checked out until the order API is added).
+
 **First super admin:** `uv run python -m app.cli create-super-admin you@example.com`
 
 ## Catalog (normalization)

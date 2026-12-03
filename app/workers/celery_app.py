@@ -37,6 +37,7 @@ celery_app.conf.update(
         "app.modules.catalog.*": {"queue": "sync"},
         "app.modules.orders.*": {"queue": "sync"},
         "app.modules.pricing.*": {"queue": "sync"},
+        "app.modules.sources.*": {"queue": "sync"},
         "app.modules.images.*": {"queue": "images"},
         "app.modules.search.*": {"queue": "search"},
     },
@@ -92,6 +93,8 @@ celery_app.conf.update(
             "schedule": 6 * 3600.0,
         },
         # Safety net for batched indexing (normally flushed ~5 s after changes).
+        # Vendor directories (Orio): new vendors/stores/product counts, once a day.
+        "vendor-sources-refresh": {"task": "app.modules.sources.tasks.refresh_all", "schedule": 24 * 3600.0},
         "search-flush": {"task": "app.modules.search.tasks.flush_pending_index", "schedule": 300.0},
         # Safety net: full rebuild + atomic alias swap, so the index never drifts for long.
         "search-reindex": {
@@ -114,5 +117,6 @@ celery_app.autodiscover_tasks(
         "app.modules.ranking",
         "app.modules.orders",
         "app.modules.notifications",
+        "app.modules.sources",
     ]
 )
