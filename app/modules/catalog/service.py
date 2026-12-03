@@ -31,6 +31,7 @@ from app.modules.catalog.schemas import (
 from app.modules.images.schemas import ImageOut
 from app.modules.images.service import product_galleries
 from app.modules.images.settings import ImageSettings, load_image_settings
+from app.modules.reviews.models import RatingAggregate
 
 PUBLIC_STATUSES = (ProductStatus.ACTIVE,)
 LISTING_VARIANT = "medium"
@@ -52,6 +53,7 @@ class CatalogService:
         brand = await self.repo.get_brand(p.brand_id) if p.brand_id else None
         category = await self.repo.get_category(p.category_id) if p.category_id else None
         images = await self._images(p)
+        rating = await self.repo.session.get(RatingAggregate, p.id)
         primary = images[0] if images else None
         if primary is not None:
             image_url: str | None = primary.urls.get(LISTING_VARIANT) or next(iter(primary.urls.values()))
@@ -65,6 +67,8 @@ class CatalogService:
                 "category": CategoryOut.model_validate(category) if category else None,
                 "image_url": image_url,
                 "image": primary,
+                "rating_avg": rating.rating_avg if rating else 0,
+                "review_count": rating.review_count if rating else 0,
             }
         )
 

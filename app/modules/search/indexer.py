@@ -20,7 +20,7 @@ from app.core.logging import get_logger
 from app.modules.catalog.models import Product
 from app.modules.search.client import products_alias
 from app.modules.search.documents import SEARCHABLE_STATUSES, build_documents
-from app.modules.search.index import MAPPING_VERSION, index_body
+from app.modules.search.index import MAPPING_VERSION, MAPPINGS, index_body
 
 log = get_logger(__name__)
 BATCH = 500
@@ -49,9 +49,18 @@ async def _create_index(client: AsyncOpenSearch) -> str:
 
 
 async def ensure_index(client: AsyncOpenSearch) -> str:
-    """Create the first index + alias if missing."""
+    """Create the first index + alias if missing; apply additive mapping upgrades in place.
+
+    New fields can be added to a live index. Changing an existing field's type can't, and
+    needs `reindex_all` (new index + alias swap).
+    """
     name = await current_index(client)
     if name:
+        mapping = (await client.indices.get_mapping(index=name))[name]["mappings"]
+        version = int(mapping.get("_meta", {}).get("mapping_version", 0))
+        if version < MAPPING_VERSION:
+            await client.indices.put_mapping(index=name, body=MAPPINGS)  # raises if not additive
+            log.info("search_mapping_upgraded", index=name, from_version=version, to_version=MAPPING_VERSION)
         return name
     name = await _create_index(client)
     await client.indices.put_alias(index=name, name=products_alias())

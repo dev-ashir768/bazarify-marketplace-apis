@@ -14,7 +14,7 @@ zero downtime).
 
 from typing import Any
 
-MAPPING_VERSION = 1
+MAPPING_VERSION = 2  # v2: rating_avg
 
 INDEX_SETTINGS: dict[str, Any] = {
     "number_of_shards": 1,
@@ -87,7 +87,8 @@ MAPPINGS: dict[str, Any] = {
         "offer_count": {"type": "integer"},
         "provider_ids": {"type": "keyword"},
         # Ranking signals; filled by reviews/ranking phases, 0 until then.
-        "rating": {"type": "float"},
+        "rating": {"type": "float"},  # confidence-adjusted, for ranking
+        "rating_avg": {"type": "float"},  # plain average, for display
         "review_count": {"type": "integer"},
         "popularity": {"type": "float"},
         "image_url": {"type": "keyword", "index": False},

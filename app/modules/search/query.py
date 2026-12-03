@@ -21,7 +21,7 @@ SearchSort = Literal["relevance", "price_asc", "price_desc", "newest", "rating",
 MAX_WINDOW = 10_000
 SOURCE_FIELDS = [
     "id", "slug", "title", "brand", "category.id", "category.name", "category.slug", "category.path",
-    "min_price", "max_price", "currency", "in_stock", "offer_count", "rating", "review_count",
+    "min_price", "max_price", "currency", "in_stock", "offer_count", "rating", "rating_avg", "review_count",
     "image_url", "image_id",
 ]  # fmt: skip
 

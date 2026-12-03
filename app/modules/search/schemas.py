@@ -27,7 +27,8 @@ class SearchItem(BaseModel):
     currency: str | None = None
     in_stock: bool = False
     offer_count: int = 0
-    rating: float = 0
+    rating: float = 0  # confidence-adjusted (ranking)
+    rating_avg: float = 0  # plain average (display)
     review_count: int = 0
     image_url: str | None = None
     image_id: str | None = None

@@ -6,7 +6,8 @@ x-app: &app
     DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     REDIS_URL: redis://redis:6379/0
     OPENSEARCH_URL: http://opensearch:9200
-  volumes: [image-cache:/data/image-cache]
+  # image-cache: disposable cache. review-images: customer uploads (back these up).
+  volumes: [image-cache:/data/image-cache, review-images:/data/review-images]
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
@@ -64,3 +65,4 @@ volumes:
   pgdata:
   osdata:
   image-cache:
+  review-images:

@@ -9,10 +9,12 @@ COPY . .
 RUN uv sync --frozen --no-dev
 
 FROM python:3.12-slim
-RUN useradd --system --uid 1001 app && mkdir -p /data/image-cache && chown app /data/image-cache
+RUN useradd --system --uid 1001 app && mkdir -p /data/image-cache /data/review-images \
+    && chown app /data/image-cache /data/review-images
 WORKDIR /app
 COPY --from=builder --chown=app /app /app
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 IMAGE_CACHE_DIR=/data/image-cache
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 IMAGE_CACHE_DIR=/data/image-cache \
+    REVIEW_IMAGES_DIR=/data/review-images
 USER app
 EXPOSE 8000
 CMD ["gunicorn", "app.main:app", "-k", "uvicorn.workers.UvicornWorker", "-w", "4", "-b", "0.0.0.0:8000", "--access-logfile", "-"]

@@ -19,6 +19,7 @@ from app.modules.catalog.models import (
 )
 from app.modules.images.schemas import media_url
 from app.modules.images.service import product_galleries
+from app.modules.reviews.models import RatingAggregate
 
 SEARCHABLE_STATUSES = (ProductStatus.ACTIVE,)
 LISTING_VARIANT = "medium"
@@ -81,6 +82,10 @@ async def build_documents(
             first_offer_image[pid] = image_urls[0]
 
     galleries = await product_galleries(session, sids)
+    ratings = {
+        a.product_id: a
+        for a in await session.scalars(select(RatingAggregate).where(RatingAggregate.product_id.in_(sids)))
+    }
 
     docs: list[dict[str, Any]] = []
     for p in searchable:
@@ -120,8 +125,11 @@ async def build_documents(
                 "in_stock": p.in_stock,
                 "offer_count": p.offer_count,
                 "provider_ids": sorted(providers[p.id]),
-                "rating": 0.0,
-                "review_count": 0,
+                # Ranking/sorting uses the confidence-adjusted score so 1 five-star review can't
+                # outrank hundreds of good ones; the plain average is shown to customers.
+                "rating": ratings[p.id].rating_adjusted if p.id in ratings else 0.0,
+                "rating_avg": ratings[p.id].rating_avg if p.id in ratings else 0.0,
+                "review_count": ratings[p.id].review_count if p.id in ratings else 0,
                 "popularity": 0.0,
                 "image_id": str(primary.id) if primary else None,
                 "image_url": media_url(primary.id, LISTING_VARIANT)

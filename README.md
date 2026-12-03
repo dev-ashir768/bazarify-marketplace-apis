@@ -131,9 +131,31 @@ GET /api/v1/products/suggest?q=          (autocomplete)
   in-stock boost; rating/popularity hooks ready for the ranking phase.
 - Facets: brands, categories (with subcategories), price range, in-stock count, attributes.
   Brand/attribute filters use `post_filter`, so multi-select facet counts stay correct.
-- Mapping change: bump `MAPPING_VERSION` in `search/index.py`, then `POST /api/v1/admin/search/reindex`
-  (new index + atomic alias swap, no downtime).
+- Mapping change: bump `MAPPING_VERSION` in `search/index.py`. New fields are added to the live
+  index automatically; type changes need `POST /api/v1/admin/search/reindex` (alias swap, no downtime).
 - If OpenSearch is down, search falls back to PostgreSQL (`degraded: true`, no facets/typo tolerance).
+
+## Reviews & ratings
+
+```
+POST /products/{id}/reviews   -> auto checks -> approved | pending (links, contact details,
+                                 blocked words, shouting, spam) ; REVIEWS_REQUIRE_MODERATION=true queues all
+PUT/DELETE /reviews/{id}/vote    POST /reviews/{id}/report    POST /reviews/{id}/images
+GET /products/{id}/reviews       GET /products/{id}/rating
+Admin: /admin/reviews (queue, moderate, logs), /admin/review-reports (resolve), /admin/reviews/import
+```
+
+- One review per customer per product (editable; edits are re-checked). Every status change is
+  written to `moderation_logs`.
+- Ratings count approved reviews only. `rating_adjusted` is a Bayesian average
+  (`REVIEWS_BAYES_PRIOR_WEIGHT`), used for search ranking/sorting; `rating_avg` is displayed.
+- `REVIEWS_REPORT_THRESHOLD` open reports send an approved review back to moderation;
+  upholding a report hides it.
+- Review photos are validated, re-encoded to WebP (EXIF/GPS stripped) and stored in
+  `REVIEW_IMAGES_DIR` (persistent volume; back it up). Served only while the review is approved.
+- Third-party reviews: import only with an `authorization_reference`; shown with attribution.
+- `verified_purchase` is a hook (`reviews/service.py: verify_purchase`) for the commerce phase.
+- Rate limits (Redis): reviews 10/h, reports 20/h, votes 120/h, image uploads 30/h per user.
 
 ## Celery queues
 
@@ -158,4 +180,5 @@ docker compose up -d --build   # runs migrations, then api, workers, beat, nginx
 - [x] Phase 3: canonical catalog, variants, offers, price/inventory history, duplicate detection + admin review, catalog APIs
 - [x] Phase 4: image pipeline (secure fetch, validation, quality checks, WebP variants), VPS cache (TTL + LRU), delivery, admin
 - [x] Phase 5: OpenSearch search (typo tolerance, SKU/barcode lookup, filters, multi-select facets, suggestions), zero-downtime reindex, DB fallback
-- [ ] Phase 6+: reviews, ranking, recommendations, analytics, admin
+- [x] Phase 6: reviews & ratings (moderation, votes, reports, photos, confidence-adjusted rating, authorized imports)
+- [ ] Phase 7+: ranking, recommendations, behavior tracking, analytics, admin

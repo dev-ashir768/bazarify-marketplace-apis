@@ -47,6 +47,8 @@ class ProductListItem(_ORM):
     offer_count: int
     image_url: str | None = None  # listing-size URL (optimized when available)
     image: ImageOut | None = None
+    rating_avg: float = 0
+    review_count: int = 0
 
 
 class ProviderRef(_ORM):
