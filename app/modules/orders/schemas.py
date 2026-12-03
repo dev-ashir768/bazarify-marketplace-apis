@@ -7,7 +7,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.modules.orders.models import OrderStatus, PaymentMethod, PaymentStatus
-from app.modules.providers.order_contract import VendorOrderState
+from app.modules.providers.order_contract import CancelReason, VendorOrderState
 
 
 def normalize_phone(value: str) -> str:
@@ -165,6 +165,12 @@ class AdminVendorPartOut(VendorPartOut):
     last_error: str | None
     submitted_at: datetime | None
     last_synced_at: datetime | None
+    vendor_status: str | None  # vendor's own wording, e.g. "Call not answered"
+    cancel_reason: CancelReason | None
+    cancel_note: str | None
+    confirmed_at: datetime | None
+    shipped_at: datetime | None
+    closed_at: datetime | None
 
 
 class AdminOrderOut(OrderOut):
@@ -172,6 +178,7 @@ class AdminOrderOut(OrderOut):
     user_id: uuid.UUID | None
     ip: str | None
     admin_parts: list[AdminVendorPartOut]
+    customer_history: dict[str, Any]  # all orders with this phone (see GET /admin/customers/history)
 
 
 class AdminOrderListItem(BaseModel):
@@ -192,6 +199,25 @@ class VendorStateIn(BaseModel):
     state: VendorOrderState
     tracking_number: str | None = Field(default=None, max_length=120)
     note: str | None = Field(default=None, max_length=500)
+    cancel_reason: CancelReason | None = None  # for cancelled / returned
+
+
+class VendorCancelIn(BaseModel):
+    reason: CancelReason = CancelReason.CUSTOMER_REQUEST
+    note: str | None = Field(default=None, max_length=500)
+
+
+class VendorApiLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    operation: str
+    success: bool
+    duration_ms: int
+    request: dict[str, Any] | None
+    response: dict[str, Any] | None
+    error: str | None
+    created_at: datetime
 
 
 class Page[T](BaseModel):

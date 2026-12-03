@@ -6,6 +6,8 @@ vendor_orders        : the part of an order fulfilled by one vendor (SRS "provid
                        its part through its own order API.
 order_items          : immutable snapshot of what was bought (title/price at order time).
 order_status_events  : append-only history of every status change (system, vendor, admin).
+vendor_order_api_logs: every call to a vendor's order API (what we sent, what came back), with
+                       customer personal data masked. Evidence for disputes and debugging.
 
 Order totals and statuses are snapshots: later catalog/price changes never alter a placed order.
 """
@@ -33,7 +35,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, TimestampMixin
-from app.modules.providers.order_contract import VendorOrderState
+from app.modules.providers.order_contract import CancelReason, VendorOrderState
 
 
 def _enum(e: type[enum.Enum], name: str) -> Enum:
@@ -125,7 +127,13 @@ class VendorOrder(TimestampMixin, Base):
     tracking_number: Mapped[str | None] = mapped_column(String(120))
     submit_attempts: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str | None] = mapped_column(Text)
+    vendor_status: Mapped[str | None] = mapped_column(String(100))  # vendor's own wording
+    cancel_reason: Mapped[CancelReason | None] = mapped_column(_enum(CancelReason, "cancel_reason"))
+    cancel_note: Mapped[str | None] = mapped_column(String(500))  # vendor's/admin's words
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # delivered/cancelled/...
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     order: Mapped[Order] = relationship(back_populates="vendor_orders")
@@ -173,4 +181,22 @@ class OrderStatusEvent(Base):
     source: Mapped[str] = mapped_column(String(20))  # system | vendor | admin | customer
     actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     note: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VendorOrderApiLog(Base):
+    __tablename__ = "vendor_order_api_logs"
+    __table_args__ = (Index("ix_vendor_api_logs_provider_time", "provider_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    vendor_order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("vendor_orders.id", ondelete="CASCADE"), index=True
+    )
+    provider_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("providers.id", ondelete="CASCADE"))
+    operation: Mapped[str] = mapped_column(String(20))  # place | lookup | get | cancel
+    success: Mapped[bool] = mapped_column(default=True)
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    request: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

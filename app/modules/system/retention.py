@@ -39,6 +39,8 @@ POLICIES = (
     Policy("retention_price_history_days", "price_history", "recorded_at", 30, "price history charts"),
     Policy("retention_ranking_history_days", "product_ranking_history", "computed_at", 7,
            "ranking movers (7 days)"),
+    Policy("retention_vendor_api_logs_days", "vendor_order_api_logs", "created_at", 90,
+           "vendor disputes / COD reconciliation"),
 )  # fmt: skip
 
 

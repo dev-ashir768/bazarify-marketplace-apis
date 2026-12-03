@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.orders.fulfilment import derive_order_status
+from app.modules.orders.insights import customer_history
 from app.modules.orders.models import Order, OrderStatusEvent, VendorOrder
 from app.modules.orders.schemas import (
     AdminOrderOut,
@@ -114,6 +115,12 @@ async def admin_order_out(session: AsyncSession, order: Order) -> AdminOrderOut:
             last_error=vo.last_error,
             submitted_at=vo.submitted_at,
             last_synced_at=vo.last_synced_at,
+            vendor_status=vo.vendor_status,
+            cancel_reason=vo.cancel_reason,
+            cancel_note=vo.cancel_note,
+            confirmed_at=vo.confirmed_at,
+            shipped_at=vo.shipped_at,
+            closed_at=vo.closed_at,
         )
         for vo in vendor_parts
     ]
@@ -125,4 +132,5 @@ async def admin_order_out(session: AsyncSession, order: Order) -> AdminOrderOut:
         user_id=order.user_id,
         ip=order.ip,
         admin_parts=admin_parts,
+        customer_history=await customer_history(session, order.customer_phone),
     )

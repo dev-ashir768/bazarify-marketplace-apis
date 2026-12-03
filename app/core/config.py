@@ -72,6 +72,7 @@ class Settings(BaseSettings):
     retention_sync_logs_days: int = Field(default=0, ge=0)
     retention_price_history_days: int = Field(default=0, ge=0)
     retention_ranking_history_days: int = Field(default=0, ge=0)
+    retention_vendor_api_logs_days: int = Field(default=0, ge=0)
 
     # Request rate limits (Redis). Only ever disabled in the test suite.
     rate_limits_enabled: bool = True

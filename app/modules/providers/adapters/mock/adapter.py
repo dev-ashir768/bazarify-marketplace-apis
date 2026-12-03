@@ -9,6 +9,7 @@ Two mock providers with the same `catalog_seed` describe the *same* real-world p
 import json
 import re
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -21,6 +22,7 @@ from app.modules.providers.adapters.base import ProductPage, ProviderAdapter, Ra
 from app.modules.providers.adapters.registry import register_adapter
 from app.modules.providers.normalized import NormalizedProduct, NormalizedStore, NormalizedVariant
 from app.modules.providers.order_contract import (
+    CancelReason,
     VendorOrderError,
     VendorOrderRequest,
     VendorOrderResult,
@@ -45,7 +47,9 @@ class MockConfig(BaseModel):
     # Price multiplier so two providers can offer the same product at different prices.
     price_factor: float = Field(default=1.0, gt=0)
     # Orders: "accept" | "fail_transient" (timeouts, retried) | "fail_permanent" (rejected)
-    order_mode: str = Field(default="accept", pattern="^(accept|fail_transient|fail_permanent)$")
+    order_mode: str = Field(
+        default="accept", pattern="^(accept|fail_transient|fail_permanent|reject_fake|refuse_delivery)$"
+    )
     # Each status poll moves an order one step: submitted -> confirmed -> shipped -> delivered.
     auto_progress: bool = True
     # Stores: products are spread round-robin over `store_count` stores; `closed_stores` lists
@@ -145,6 +149,23 @@ class MockAdapter(ProviderAdapter):
         if not reference:
             raise VendorOrderError(f"unknown order {external_order_id}", retryable=False)
         state = VendorOrderState(json.loads(await self._r.hget(self._key(), reference) or "{}")["state"])
+        mode = self.config.order_mode
+        if mode == "reject_fake" and state == VendorOrderState.SUBMITTED:
+            res = await self._update(external_order_id, VendorOrderState.CANCELLED)
+            return replace(
+                res,
+                vendor_status="Fake Order - Verification Failed",
+                cancel_reason=CancelReason.FAKE_ORDER,
+                reason_text="Customer denied placing the order on confirmation call (+923001234567)",
+            )
+        if mode == "refuse_delivery" and state == VendorOrderState.SHIPPED:
+            res = await self._update(external_order_id, VendorOrderState.RETURNED)
+            return replace(
+                res,
+                vendor_status="RTO - Customer Refused",
+                cancel_reason=CancelReason.CUSTOMER_REFUSED,
+                reason_text="Refused at door",
+            )
         if self.config.auto_progress and state in _PROGRESS[:-1]:
             state = _PROGRESS[_PROGRESS.index(state) + 1]
         return await self._update(external_order_id, state)

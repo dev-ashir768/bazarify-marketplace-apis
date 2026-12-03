@@ -5,6 +5,8 @@ submit:  PENDING_SUBMISSION -> SUBMITTED (or FAILED after MAX_ATTEMPTS / a perma
          a timed-out request may have succeeded, and a blind retry would create a duplicate.
 sync:    SUBMITTED/CONFIRMED/SHIPPED orders are polled; vendor states are applied with history.
          DELIVERED -> COD collected; CANCELLED/RETURNED -> not collected.
+Fake-order checks and confirmation calls are the vendor's job. We keep what they tell us: their
+status text, a normalized cancel reason, milestone times, and a log of every API call.
 The customer-facing order status is always derived from its vendor parts.
 """
 
@@ -25,10 +27,12 @@ from app.modules.orders.models import (
     PaymentStatus,
     VendorOrder,
 )
+from app.modules.orders.vendor_log import logged_call, request_payload
 from app.modules.providers.adapters.base import ProviderAdapter
 from app.modules.providers.models import Provider
 from app.modules.providers.order_contract import (
     TERMINAL_STATES,
+    CancelReason,
     OrderCustomer,
     OrderLine,
     VendorOrderError,
@@ -95,11 +99,30 @@ class FulfilmentService:
         note: str | None = None,
         actor_id: uuid.UUID | None = None,
         tracking_number: str | None = None,
+        vendor_status: str | None = None,
+        cancel_reason: CancelReason | None = None,
+        cancel_note: str | None = None,
     ) -> None:
         if tracking_number:
             vo.tracking_number = tracking_number
+        if vendor_status:
+            vo.vendor_status = vendor_status[:100]
+        if state in (VendorOrderState.CANCELLED, VendorOrderState.RETURNED) and (
+            cancel_reason or cancel_note
+        ):
+            vo.cancel_reason = cancel_reason or vo.cancel_reason or CancelReason.OTHER
+            vo.cancel_note = (cancel_note or vo.cancel_note or "")[:500] or None
         if vo.state == state:
             return
+        now = func.now()
+        if state in (VendorOrderState.CONFIRMED, VendorOrderState.SHIPPED, VendorOrderState.DELIVERED):
+            vo.confirmed_at = vo.confirmed_at or now
+        if state in SHIPPED_OR_LATER:
+            vo.shipped_at = vo.shipped_at or now
+        if state in TERMINAL_STATES or state == VendorOrderState.FAILED:
+            vo.closed_at = now
+            if state in (VendorOrderState.CANCELLED, VendorOrderState.RETURNED) and vo.cancel_reason is None:
+                vo.cancel_reason = CancelReason.OTHER
         self.s.add(
             OrderStatusEvent(
                 order_id=vo.order_id,
@@ -176,11 +199,19 @@ class FulfilmentService:
                 return SubmitOutcome(VendorOrderState.FAILED)
             vo.submit_attempts += 1
             result: VendorOrderResult | None = None
+            log_ctx = {"vendor_order_id": vo.id, "provider_id": provider.id}
             try:
-                if vo.submit_attempts > 1:
-                    result = await adapter.lookup_order(vo.number)  # did an earlier attempt land?
+                if vo.submit_attempts > 1:  # did an earlier attempt land?
+                    result = await logged_call(
+                        self.s, **log_ctx, operation="lookup", request={"reference": vo.number},
+                        call=lambda: adapter.lookup_order(vo.number),
+                    )  # fmt: skip
                 if result is None:
-                    result = await adapter.place_order(self._request(vo, order))
+                    req = self._request(vo, order)
+                    result = await logged_call(
+                        self.s, **log_ctx, operation="place", request=request_payload(req),
+                        call=lambda: adapter.place_order(req),
+                    )  # fmt: skip
             except VendorOrderError as exc:
                 return await self._submit_failed(vo, str(exc), retryable=exc.retryable)
             except Exception as exc:  # network errors etc.: outcome unknown -> retry (with lookup)
@@ -193,7 +224,7 @@ class FulfilmentService:
                 if result.state != VendorOrderState.PENDING_SUBMISSION
                 else VendorOrderState.SUBMITTED
             )
-            await self.set_state(vo, target, source="vendor", tracking_number=result.tracking_number)
+            await self._apply(vo, result, target)
             log.info("vendor_order_submitted", vendor_order=vo.number, external_id=vo.external_order_id)
             return SubmitOutcome(target)
         finally:
@@ -219,15 +250,34 @@ class FulfilmentService:
         try:
             if not adapter.supports_orders:
                 return vo.state
-            result = await adapter.get_order(vo.external_order_id)
+            ext = vo.external_order_id
+            result = await logged_call(
+                self.s, vendor_order_id=vo.id, provider_id=provider.id, operation="get",
+                request={"external_order_id": ext}, call=lambda: adapter.get_order(ext),
+            )  # fmt: skip
         except Exception as exc:
             log.warning("vendor_order_sync_failed", vendor_order=vo.number, error=repr(exc)[:300])
             return vo.state
         finally:
             await adapter.aclose()
         vo.last_synced_at = func.now()
-        await self.set_state(vo, result.state, source="vendor", tracking_number=result.tracking_number)
+        await self._apply(vo, result, result.state)
         return vo.state
+
+    async def _apply(self, vo: VendorOrder, result: VendorOrderResult, state: VendorOrderState) -> None:
+        note = None
+        if result.vendor_status and result.vendor_status != vo.vendor_status:
+            note = f"vendor: {result.vendor_status}"[:500]
+        await self.set_state(
+            vo,
+            state,
+            source="vendor",
+            note=note,
+            tracking_number=result.tracking_number,
+            vendor_status=result.vendor_status,
+            cancel_reason=result.cancel_reason,
+            cancel_note=result.reason_text,
+        )
 
     async def due_for_sync(self, limit: int = 200) -> list[uuid.UUID]:
         rows = await self.s.scalars(
@@ -276,6 +326,7 @@ class FulfilmentService:
         admin_id: uuid.UUID,
         note: str | None,
         tracking_number: str | None,
+        cancel_reason: CancelReason | None = None,
     ) -> VendorOrder:
         """Manual update, e.g. for vendors whose API has no status endpoint."""
         vo, _, _ = await self._load(vendor_order_id)
@@ -284,12 +335,17 @@ class FulfilmentService:
         if state == VendorOrderState.PENDING_SUBMISSION:
             raise AppError("Use retry to resubmit a failed order")
         await self.set_state(
-            vo, state, source="admin", actor_id=admin_id, note=note, tracking_number=tracking_number
-        )
+            vo, state, source="admin", actor_id=admin_id, note=note, tracking_number=tracking_number,
+            cancel_reason=cancel_reason, cancel_note=note if cancel_reason else None,
+        )  # fmt: skip
         return vo
 
     async def admin_cancel(
-        self, vendor_order_id: uuid.UUID, admin_id: uuid.UUID, note: str | None
+        self,
+        vendor_order_id: uuid.UUID,
+        admin_id: uuid.UUID,
+        note: str | None,
+        reason: CancelReason = CancelReason.CUSTOMER_REQUEST,
     ) -> VendorOrder:
         vo, _, provider = await self._load(vendor_order_id)
         if vo.state in TERMINAL_STATES:
@@ -300,12 +356,20 @@ class FulfilmentService:
             adapter = await build_adapter(self.s, provider)
             try:
                 if adapter.supports_cancel:
-                    await adapter.cancel_order(vo.external_order_id)
+                    ext = vo.external_order_id
+                    await logged_call(
+                        self.s, vendor_order_id=vo.id, provider_id=provider.id, operation="cancel",
+                        request={"external_order_id": ext, "reason": reason.value},
+                        call=lambda: adapter.cancel_order(ext),
+                    )  # fmt: skip
                 else:
                     note = f"{note or ''} (vendor API can't cancel: inform the vendor manually)".strip()
             except VendorOrderError as exc:
                 raise AppError(f"Vendor refused cancellation: {exc}") from exc
             finally:
                 await adapter.aclose()
-        await self.set_state(vo, VendorOrderState.CANCELLED, source="admin", actor_id=admin_id, note=note)
+        await self.set_state(
+            vo, VendorOrderState.CANCELLED, source="admin", actor_id=admin_id, note=note,
+            cancel_reason=reason, cancel_note=note,
+        )  # fmt: skip
         return vo

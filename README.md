@@ -226,6 +226,7 @@ GET  /orders/track?number=&token=    guest tracking link (token returned once at
 GET  /orders/track?number=&phone=    or order number + phone
 GET  /users/orders[/{number}]        logged-in history
 Admin: /admin/orders, /admin/orders/{id}, /admin/vendor-orders/{id}/retry|state|cancel
+       /admin/vendor-orders/{id}/api-logs, /admin/customers/history?phone=, /admin/vendors/performance
 ```
 
 - Vendors = providers. Each vendor's part of an order is a **vendor order** with that vendor's
@@ -236,6 +237,21 @@ Admin: /admin/orders, /admin/orders/{id}, /admin/vendor-orders/{id}/retry|state|
   locally until the next vendor sync.
 - Safety: `Idempotency-Key` makes retried/double-clicked checkouts return the same order;
   `expected_total` refuses the order with a fresh quote if prices changed (409 `quote_changed`).
+- **Vendors verify orders** (fake-order checks, confirmation calls) - we don't. We keep what they
+  report, for later use (own fraud checks, vendor scoring, disputes):
+  - `vendor_status` (their wording), a normalized `cancel_reason` (fake_order,
+    customer_unreachable, customer_refused, customer_request, out_of_stock, address_issue,
+    vendor_issue, other) + their note, and `confirmed_at` / `shipped_at` / `closed_at`;
+  - `vendor_order_api_logs`: every order-API call (place/lookup/get/cancel) with request,
+    response, error and duration; customer name/phone/email/address are masked (the order row
+    already has them). Retention: `RETENTION_VENDOR_API_LOGS_DAYS` (0 = keep);
+  - customer history per phone (orders, delivered/cancelled/returned, reasons, informational
+    flags such as `flagged_fake_by_vendor`, `often_refuses_delivery`) - shown on the admin order
+    detail; nothing is blocked automatically;
+  - vendor performance (acceptance, delivery, cancel and return rates, reasons, time to confirm /
+    deliver, API error rate and latency) for any period.
+  Vendor adapters map their statuses/reasons into `VendorOrderResult` (`vendor_status`,
+  `cancel_reason`, `reason_text`).
 - Submission retries with backoff (30 s ... 30 min, 5 attempts); before each retry the vendor is
   asked whether it already has our reference, so a timeout never creates a duplicate order.
   Permanent rejections or exhausted retries -> `failed` + order `action_required` (admin retries).

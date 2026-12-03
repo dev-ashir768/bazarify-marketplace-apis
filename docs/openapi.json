@@ -103,6 +103,11 @@
             ],
             "title": "Customer Email"
           },
+          "customer_history": {
+            "additionalProperties": true,
+            "title": "Customer History",
+            "type": "object"
+          },
           "customer_name": {
             "title": "Customer Name",
             "type": "string"
@@ -196,7 +201,8 @@
           "id",
           "user_id",
           "ip",
-          "admin_parts"
+          "admin_parts",
+          "customer_history"
         ],
         "title": "AdminOrderOut",
         "type": "object"
@@ -675,9 +681,54 @@
       },
       "AdminVendorPartOut": {
         "properties": {
+          "cancel_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Note"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CancelReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
           "cod_amount": {
             "title": "Cod Amount",
             "type": "string"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
           },
           "delivery_fee": {
             "title": "Delivery Fee",
@@ -745,6 +796,18 @@
             "title": "Provider Id",
             "type": "string"
           },
+          "shipped_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shipped At"
+          },
           "state": {
             "$ref": "#/components/schemas/VendorOrderState"
           },
@@ -778,6 +841,17 @@
           "vendor_name": {
             "title": "Vendor Name",
             "type": "string"
+          },
+          "vendor_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor Status"
           }
         },
         "required": [
@@ -796,7 +870,13 @@
           "submit_attempts",
           "last_error",
           "submitted_at",
-          "last_synced_at"
+          "last_synced_at",
+          "vendor_status",
+          "cancel_reason",
+          "cancel_note",
+          "confirmed_at",
+          "shipped_at",
+          "closed_at"
         ],
         "title": "AdminVendorPartOut",
         "type": "object"
@@ -1064,6 +1144,21 @@
         },
         "title": "CacheCleanupIn",
         "type": "object"
+      },
+      "CancelReason": {
+        "description": "Why a vendor order was cancelled or returned (vendor wording is mapped to one of these).",
+        "enum": [
+          "fake_order",
+          "customer_unreachable",
+          "customer_refused",
+          "customer_request",
+          "out_of_stock",
+          "address_issue",
+          "vendor_issue",
+          "other"
+        ],
+        "title": "CancelReason",
+        "type": "string"
       },
       "CartItemIn": {
         "properties": {
@@ -2873,24 +2968,6 @@
           "name"
         ],
         "title": "NameIn",
-        "type": "object"
-      },
-      "NoteIn": {
-        "properties": {
-          "note": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          }
-        },
-        "title": "NoteIn",
         "type": "object"
       },
       "OfferHistoryOut": {
@@ -6938,6 +7015,100 @@
         "title": "VariantOut",
         "type": "object"
       },
+      "VendorApiLogOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "operation",
+          "success",
+          "duration_ms",
+          "request",
+          "response",
+          "error",
+          "created_at"
+        ],
+        "title": "VendorApiLogOut",
+        "type": "object"
+      },
+      "VendorCancelIn": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/CancelReason",
+            "default": "customer_request"
+          }
+        },
+        "title": "VendorCancelIn",
+        "type": "object"
+      },
       "VendorOrderState": {
         "enum": [
           "pending_submission",
@@ -7015,6 +7186,16 @@
       },
       "VendorStateIn": {
         "properties": {
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CancelReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "note": {
             "anyOf": [
               {
@@ -8168,6 +8349,68 @@
         "summary": "Rename Category",
         "tags": [
           "admin: catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/customers/history": {
+      "get": {
+        "description": "All orders placed with this phone: outcomes, cancel reasons, informational flags.",
+        "operationId": "get_customer_history_api_v1_admin_customers_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "phone",
+            "required": true,
+            "schema": {
+              "maxLength": 20,
+              "minLength": 7,
+              "title": "Phone",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Customer History Api V1 Admin Customers History Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Customer History",
+        "tags": [
+          "admin: orders"
         ]
       }
     },
@@ -12236,6 +12479,69 @@
         ]
       }
     },
+    "/api/v1/admin/vendor-orders/{vendor_order_id}/api-logs": {
+      "get": {
+        "description": "Every call made to the vendor's order API for this part (personal data masked).",
+        "operationId": "vendor_order_api_logs_api_v1_admin_vendor_orders__vendor_order_id__api_logs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vendor_order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vendor Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VendorApiLogOut"
+                  },
+                  "title": "Response Vendor Order Api Logs Api V1 Admin Vendor Orders  Vendor Order Id  Api Logs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Vendor Order Api Logs",
+        "tags": [
+          "admin: orders"
+        ]
+      }
+    },
     "/api/v1/admin/vendor-orders/{vendor_order_id}/cancel": {
       "post": {
         "operationId": "cancel_vendor_order_api_v1_admin_vendor_orders__vendor_order_id__cancel_post",
@@ -12255,7 +12561,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoteIn"
+                "$ref": "#/components/schemas/VendorCancelIn"
               }
             }
           },
@@ -12427,6 +12733,86 @@
           }
         ],
         "summary": "Set Vendor Order State",
+        "tags": [
+          "admin: orders"
+        ]
+      }
+    },
+    "/api/v1/admin/vendors/performance": {
+      "get": {
+        "description": "Per vendor: acceptance/delivery/cancel/return rates, reasons, speed, API reliability.",
+        "operationId": "get_vendor_performance_api_v1_admin_vendors_performance_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 730,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Vendor Performance Api V1 Admin Vendors Performance Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Vendor Performance",
         "tags": [
           "admin: orders"
         ]

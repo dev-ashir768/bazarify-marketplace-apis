@@ -22,6 +22,19 @@ class VendorOrderState(enum.StrEnum):
     FAILED = "failed"  # we could not submit it (after retries); needs admin action
 
 
+class CancelReason(enum.StrEnum):
+    """Why a vendor order was cancelled or returned (vendor wording is mapped to one of these)."""
+
+    FAKE_ORDER = "fake_order"  # vendor's verification flagged it
+    CUSTOMER_UNREACHABLE = "customer_unreachable"  # confirmation call not answered
+    CUSTOMER_REFUSED = "customer_refused"  # refused at the door / on the call
+    CUSTOMER_REQUEST = "customer_request"  # customer asked to cancel
+    OUT_OF_STOCK = "out_of_stock"
+    ADDRESS_ISSUE = "address_issue"  # wrong/incomplete address, area not served
+    VENDOR_ISSUE = "vendor_issue"  # vendor couldn't fulfil for its own reasons
+    OTHER = "other"
+
+
 TERMINAL_STATES = {VendorOrderState.DELIVERED, VendorOrderState.CANCELLED, VendorOrderState.RETURNED}
 
 
@@ -63,7 +76,10 @@ class VendorOrderResult:
     external_order_id: str
     state: VendorOrderState = VendorOrderState.SUBMITTED
     tracking_number: str | None = None
-    raw: dict[str, Any] = field(default_factory=dict)
+    raw: dict[str, Any] = field(default_factory=dict)  # vendor's response (kept in the API log)
+    vendor_status: str | None = None  # the vendor's own status text, e.g. "Call Not Answered"
+    cancel_reason: CancelReason | None = None  # for CANCELLED / RETURNED
+    reason_text: str | None = None  # vendor's own words for the reason
 
 
 class VendorOrderError(Exception):
