@@ -266,6 +266,21 @@ Admin: /admin/orders, /admin/orders/{id}, /admin/vendor-orders/{id}/retry|state|
 | `users:manage` | users, roles |
 | `audit:read` | audit log |
 
+## API documentation
+
+- [`docs/API.md`](docs/API.md): guide for the website/portal teams (auth, search, checkout, errors).
+- [`docs/LOAD_TEST.md`](docs/LOAD_TEST.md): load test (~215 req/s, 0 errors on 4 workers) and scaling knobs.
+- [`docs/openapi.json`](docs/openapi.json): full reference. Regenerate with `make openapi` after API
+  changes; CI fails if it is stale. Interactive docs: `/docs` (disabled in production).
+
+## Data retention
+
+Off by default (everything kept). Set `RETENTION_*_DAYS` per table (events, search events, audit
+logs, sync logs, price history, ranking history); a daily job deletes older rows in small batches.
+Safe minimums are enforced (events >= 60 days because recommendations read 60 days back).
+Daily rollups keep dashboards working after raw events are gone. Status: `GET /admin/system/retention`.
+Orders and reviews are never deleted by retention.
+
 ## Celery queues
 
 | Queue | Work |

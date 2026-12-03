@@ -3,7 +3,7 @@
 # Docker DNS, resolved per request: redeploying the API container (new IP) never strands nginx.
 resolver 127.0.0.11 valid=10s ipv6=off;
 
-limit_req_zone $binary_remote_addr zone=perip:10m rate=30r/s;
+limit_req_zone $binary_remote_addr zone=perip:10m rate=${NGINX_RATE_LIMIT};
 
 # --- HTTP: only the Let's Encrypt challenge and a redirect to HTTPS --------------------------
 server {
@@ -50,7 +50,7 @@ server {
     client_max_body_size 10m;
     gzip on;
     gzip_types application/json text/plain;
-    limit_req zone=perip burst=60 nodelay;  # coarse flood guard; fine-grained limits live in the API
+    limit_req zone=perip burst=${NGINX_BURST} nodelay;  # coarse flood guard; fine-grained limits live in the API
 
     set $api_upstream http://api:8000;
 

@@ -13,6 +13,16 @@ from app.core.logging import configure_logging
 from app.modules.audit.middleware import AuditMiddleware
 from app.modules.search.client import close_client as close_search_client
 
+API_VERSION = "1.0.0"  # contract version of /api/v1 (bump on additions; /api/v2 for breaking changes)
+API_DESCRIPTION = """
+Bazarify marketplace API. Guide: `docs/API.md` (auth, checkout, tracking, errors, rate limits).
+
+* Public endpoints need no auth unless marked; send `X-Session-Id` (a client-generated id) so
+  anonymous visitors get recently-viewed, recommendations and tracking.
+* Authenticated endpoints: `Authorization: Bearer <access_token>`.
+* Errors: `{"error": {"code": "...", "message": "..."}}`; 429 responses carry `Retry-After`.
+"""
+
 
 def create_app() -> FastAPI:
     settings = get_settings()
@@ -26,6 +36,8 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title=settings.app_name,
+        version=API_VERSION,
+        description=API_DESCRIPTION,
         lifespan=lifespan,
         docs_url=None if settings.is_production else "/docs",
         redoc_url=None,

@@ -12,6 +12,7 @@ from PIL import Image
 from app.core.config import get_settings
 from app.core.rate_limit import hit
 from app.modules.images.storage.local_fs import LocalFSStorage
+from tests.conftest import pending_index_ids
 from tests.images_helpers import encode, noise_image
 from tests.integration.test_catalog import _products_for, _provider, _sync_and_normalize
 
@@ -68,7 +69,7 @@ async def test_submit_rate_and_summarize(
 
     listing = (await client.get(f"{API}/products/{product}")).json()
     assert listing["rating_avg"] == 3.0 and listing["review_count"] == 2
-    assert any(n.endswith("index_products") and product in a[0] for n, a, _ in sent_tasks)  # ranking refresh
+    assert product in pending_index_ids()  # queued for search re-index (rating feeds ranking)
 
     page = (await client.get(f"{API}/products/{product}/reviews", params={"sort": "rating_low"})).json()
     assert [i["rating"] for i in page["items"]] == [2, 4]

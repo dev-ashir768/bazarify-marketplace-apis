@@ -3,6 +3,7 @@
 Requires local OpenSearch (`make infra`); skipped otherwise. Uses the `bazarify_test-*` indices.
 """
 
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -170,3 +171,17 @@ async def test_search_api(client: AsyncClient, admin_headers: dict[str, str], ca
     assert st.status_code == 200 and st.json()["available"] is True
     rx = await client.post(f"{API}/admin/search/reindex", headers=admin_headers)
     assert rx.status_code == 202
+
+
+async def test_indexing_is_batched_and_debounced(sent_tasks: list[Any]) -> None:
+    from app.workers.dispatch import enqueue_search_index, flush_flag_key, pending_key, sync_redis
+
+    r = sync_redis()
+    r.delete(pending_key(), flush_flag_key())
+    ids = [str(uuid.uuid4()) for _ in range(30)]
+    for chunk in (ids[:10], ids[10:20], ids[20:]):  # e.g. three image jobs finishing
+        enqueue_search_index(chunk)
+    flushes = [n for n, _, _ in sent_tasks if n.endswith("flush_pending_index")]
+    assert len(flushes) == 1  # one debounced flush for all three
+    assert set(r.smembers(pending_key())) == set(ids)
+    r.delete(pending_key(), flush_flag_key())

@@ -14,6 +14,7 @@ from app.modules.images.storage.local_fs import get_storage
 from app.modules.ranking.engine import RankingEngine
 from app.modules.recommendations.jobs import compute_related
 from app.modules.system.health import check_disk
+from app.modules.system.retention import apply_retention
 from app.modules.tracking.stats import refresh_product_stats
 from app.modules.users.service import prune_refresh_tokens
 from app.workers.celery_app import celery_app
@@ -93,3 +94,18 @@ def check_disk_task() -> dict[str, Any]:
     freed = _run(_free)
     log.error("disk_critical_cache_evicted", **freed)
     return {"critical": len(critical), **freed}
+
+
+@celery_app.task(name=PREFIX + "apply_retention")  # type: ignore[untyped-decorator]
+def apply_retention_task() -> dict[str, int]:
+    """Deletes expired rows per RETENTION_* settings (all 0 = keep forever = no-op)."""
+
+    async def _go() -> dict[str, int]:
+        sm, engine = worker_sessionmaker()
+        try:
+            async with sm() as s:
+                return await apply_retention(s)  # commits per batch itself
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(_go())

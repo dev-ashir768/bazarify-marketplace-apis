@@ -102,3 +102,10 @@ async def admin_headers(client: AsyncClient, sessionmaker: Any) -> dict[str, str
         await s.commit()
     tokens = (await client.post("/api/v1/auth/login", json=creds)).json()
     return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
+def pending_index_ids() -> set[str]:
+    """Product ids queued for (debounced) search indexing."""
+    from app.workers.dispatch import pending_key, sync_redis
+
+    return set(sync_redis().smembers(pending_key()))

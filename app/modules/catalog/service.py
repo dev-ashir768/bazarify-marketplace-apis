@@ -7,9 +7,12 @@ from sqlalchemy import delete, func, select
 from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.modules.catalog.models import (
     LOCKABLE_FIELDS,
+    Brand,
+    Category,
     MatchCandidate,
     MatchStatus,
     Product,
+    ProductOffer,
     ProductStatus,
     ProductVariant,
 )
@@ -51,28 +54,74 @@ class CatalogService:
         return [ImageOut.build(img, self._image_settings.profiles, fallback_alt=p.title) for img in gallery]
 
     # Shaping ---------------------------------------------------------------
-    async def _list_item[T: ProductListItem](self, p: Product, cls: type[T]) -> T:
-        brand = await self.repo.get_brand(p.brand_id) if p.brand_id else None
-        category = await self.repo.get_category(p.category_id) if p.category_id else None
-        images = await self._images(p)
-        rating = await self.repo.session.get(RatingAggregate, p.id)
-        primary = images[0] if images else None
-        if primary is not None:
-            image_url: str | None = primary.urls.get(LISTING_VARIANT) or next(iter(primary.urls.values()))
-        else:
-            # Not ingested yet: fall back to the provider's own URL.
-            raw_urls = await self.repo.product_image_urls(p.id)
-            image_url = raw_urls[0] if raw_urls else None
-        return cls.model_validate(p).model_copy(
-            update={
-                "brand": BrandOut.model_validate(brand) if brand else None,
-                "category": CategoryOut.model_validate(category) if category else None,
-                "image_url": image_url,
-                "image": primary,
-                "rating_avg": rating.rating_avg if rating else 0,
-                "review_count": rating.review_count if rating else 0,
-            }
+    async def _list_items[T: ProductListItem](self, products: Sequence[Product], cls: type[T]) -> list[T]:
+        """Shape many products with a fixed number of queries (no per-product lookups)."""
+        if not products:
+            return []
+        s = self.repo.session
+        ids = [p.id for p in products]
+        brand_ids = {p.brand_id for p in products if p.brand_id}
+        cat_ids = {p.category_id for p in products if p.category_id}
+        brands = (
+            {b.id: b for b in await s.scalars(select(Brand).where(Brand.id.in_(brand_ids)))}
+            if brand_ids
+            else {}
         )
+        cats = (
+            {c.id: c for c in await s.scalars(select(Category).where(Category.id.in_(cat_ids)))}
+            if cat_ids
+            else {}
+        )
+        ratings = {
+            r.product_id: r
+            for r in await s.scalars(select(RatingAggregate).where(RatingAggregate.product_id.in_(ids)))
+        }
+        if self._image_settings is None:
+            self._image_settings = await load_image_settings(s)
+        profiles = self._image_settings.profiles
+        galleries = await product_galleries(s, ids)
+        # Provider URL fallback only for products whose images aren't processed yet.
+        need_fallback = [p.id for p in products if not galleries.get(p.id)]
+        fallback: dict[uuid.UUID, str] = {}
+        if need_fallback:
+            rows = await s.execute(
+                select(ProductVariant.product_id, ProductOffer.image_urls)
+                .join(ProductOffer, ProductOffer.variant_id == ProductVariant.id)
+                .where(ProductVariant.product_id.in_(need_fallback), ProductOffer.is_active.is_(True))
+                .order_by(ProductOffer.created_at)
+            )
+            for pid, urls in rows:
+                if urls and pid not in fallback:
+                    fallback[pid] = urls[0]
+
+        out: list[T] = []
+        for p in products:
+            gallery = galleries.get(p.id) or []
+            primary = ImageOut.build(gallery[0], profiles, fallback_alt=p.title) if gallery else None
+            image_url = (
+                (primary.urls.get(LISTING_VARIANT) or next(iter(primary.urls.values())))
+                if primary
+                else fallback.get(p.id)
+            )
+            rating = ratings.get(p.id)
+            brand = brands.get(p.brand_id) if p.brand_id else None
+            cat = cats.get(p.category_id) if p.category_id else None
+            out.append(
+                cls.model_validate(p).model_copy(
+                    update={
+                        "brand": BrandOut.model_validate(brand) if brand else None,
+                        "category": CategoryOut.model_validate(cat) if cat else None,
+                        "image_url": image_url,
+                        "image": primary,
+                        "rating_avg": rating.rating_avg if rating else 0,
+                        "review_count": rating.review_count if rating else 0,
+                    }
+                )
+            )
+        return out
+
+    async def _list_item[T: ProductListItem](self, p: Product, cls: type[T]) -> T:
+        return (await self._list_items([p], cls))[0]
 
     async def _offers(self, product_id: uuid.UUID, *, active_only: bool) -> list[OfferOut]:
         rows = await self.repo.offers_for_product(product_id, active_only=active_only)
@@ -117,7 +166,7 @@ class CatalogService:
             limit=limit,
             offset=offset,
         )
-        items = [await self._list_item(p, ProductListItem) for p in rows]
+        items = await self._list_items(rows, ProductListItem)
         return Page(items=items, total=total, limit=limit, offset=offset)
 
     async def _resolve_public(self, id_or_slug: str) -> Product:
@@ -164,7 +213,7 @@ class CatalogService:
             limit=limit,
             offset=offset,
         )
-        items = [await self._list_item(p, AdminProductItem) for p in rows]
+        items = await self._list_items(rows, AdminProductItem)
         return Page(items=items, total=total, limit=limit, offset=offset)
 
     async def update_admin(self, product_id: uuid.UUID, data: ProductAdminUpdate) -> AdminProductItem:

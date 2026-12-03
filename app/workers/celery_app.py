@@ -63,6 +63,8 @@ celery_app.conf.update(
         "product-stats": {"task": "app.modules.ranking.tasks.refresh_product_stats", "schedule": 900.0},
         # Disk usage thresholds (frees image cache when critical).
         "check-disk": {"task": "app.modules.ranking.tasks.check_disk", "schedule": 900.0},
+        # Data retention (no-op until RETENTION_* days are configured).
+        "data-retention": {"task": "app.modules.ranking.tasks.apply_retention", "schedule": 24 * 3600.0},
         # Remove long-expired refresh tokens.
         "prune-refresh-tokens": {
             "task": "app.modules.ranking.tasks.prune_refresh_tokens",
@@ -82,6 +84,8 @@ celery_app.conf.update(
             "task": "app.modules.images.tasks.cleanup_cache",
             "schedule": 6 * 3600.0,
         },
+        # Safety net for batched indexing (normally flushed ~5 s after changes).
+        "search-flush": {"task": "app.modules.search.tasks.flush_pending_index", "schedule": 300.0},
         # Safety net: full rebuild + atomic alias swap, so the index never drifts for long.
         "search-reindex": {
             "task": "app.modules.search.tasks.reindex_all",

@@ -48,14 +48,8 @@ class RecommendationService:
                 select(Product).where(Product.id.in_(ordered), Product.status.in_(PUBLIC))
             )
         }
-        catalog = CatalogService(CatalogRepository(self.s))
-        out: list[ProductListItem] = []
-        for pid in ordered:
-            if pid in products:
-                out.append(await catalog._list_item(products[pid], ProductListItem))
-                if len(out) >= limit:
-                    break
-        return out
+        chosen = [products[pid] for pid in ordered if pid in products][:limit]
+        return await CatalogService(CatalogRepository(self.s))._list_items(chosen, ProductListItem)
 
     async def _category_filter(self, category: str | None) -> list[uuid.UUID] | None:
         if not category:

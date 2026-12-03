@@ -25,6 +25,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy app
+      - name: API docs up to date
+        run: uv run python scripts/export_openapi.py --check
 
   test:
     name: Tests (Postgres, Redis, OpenSearch)

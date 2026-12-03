@@ -10,6 +10,7 @@ from app.modules.analytics.rollup import rollup_daily
 from app.modules.audit.models import AuditLog
 from app.modules.catalog.models import Brand, Product
 from app.modules.ranking.engine import RankingEngine
+from tests.conftest import pending_index_ids
 from tests.integration.test_catalog import _products_for, _provider, _sync_and_normalize
 
 API = "/api/v1"
@@ -217,7 +218,7 @@ async def test_brand_merge_and_category_rename(
     async with sessionmaker() as s:
         assert (await s.get(Product, p1.id)).brand_id == target_id
         assert await s.get(Brand, dup_id) is None
-    assert any(n.endswith("index_products") and str(p1.id) in args[0] for n, args, _ in sent_tasks)
+    assert str(p1.id) in pending_index_ids()
 
     cat_id = p1.category_id
     renamed = await client.patch(

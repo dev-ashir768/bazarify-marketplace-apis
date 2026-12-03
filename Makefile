@@ -1,4 +1,4 @@
-.PHONY: infra dev worker migrate migration test lint fmt
+.PHONY: infra dev worker migrate migration test lint fmt openapi
 
 infra:      ## start local postgres/redis/opensearch
 	docker compose --env-file .env -f docker/docker-compose.dev.yml up -d
@@ -16,3 +16,5 @@ lint:
 	uv run ruff check . && uv run ruff format --check . && uv run mypy app
 fmt:
 	uv run ruff check --fix . && uv run ruff format .
+openapi:    ## regenerate docs/openapi.json (commit it)
+	uv run python scripts/export_openapi.py

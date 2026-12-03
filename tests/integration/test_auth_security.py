@@ -106,3 +106,36 @@ async def test_register_limited_per_ip(client: AsyncClient, limits_on: None) -> 
         creds = {"email": f"bulk-{uuid.uuid4().hex[:8]}@example.com", "password": "bulk-password-1"}
         statuses.append((await client.post(f"{API}/register", json=creds)).status_code)
     assert statuses[:10] == [201] * 10 and statuses[10] == 429
+
+
+async def test_change_password_signs_out_other_sessions(client: AsyncClient) -> None:
+    creds = await _account(client)
+    phone, laptop = await _login(client, creds), await _login(client, creds)
+    h = {"Authorization": f"Bearer {laptop['access_token']}"}
+
+    wrong = await client.post(
+        "/api/v1/users/password",
+        headers=h,
+        json={"current_password": "nope", "new_password": "brand-new-pass-1"},
+    )
+    assert wrong.status_code == 401
+    same = await client.post(
+        "/api/v1/users/password",
+        headers=h,
+        json={"current_password": creds["password"], "new_password": creds["password"]},
+    )
+    assert same.status_code == 409
+
+    r = await client.post(
+        "/api/v1/users/password",
+        headers=h,
+        json={"current_password": creds["password"], "new_password": "brand-new-pass-1"},
+    )
+    assert r.status_code == 200 and r.json()["refresh_token"]
+    assert (await _refresh(client, phone["refresh_token"])).status_code == 401  # other device signed out
+    assert (await _refresh(client, laptop["refresh_token"])).status_code == 401  # old token too
+    assert (await _refresh(client, r.json()["refresh_token"])).status_code == 200  # this device continues
+    assert (await client.post(f"{API}/login", json=creds)).status_code == 401
+    assert (
+        await client.post(f"{API}/login", json={**creds, "password": "brand-new-pass-1"})
+    ).status_code == 200

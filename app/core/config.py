@@ -33,8 +33,10 @@ class Settings(BaseSettings):
 
     # Infrastructure
     database_url: PostgresDsn
+    # Per API worker process. Budget: WEB_CONCURRENCY x (pool + overflow) + Celery concurrency
+    # + a few for beat/backup/migrations must stay below Postgres max_connections (200 in compose).
     db_pool_size: int = 10
-    db_max_overflow: int = 20
+    db_max_overflow: int = 10
     redis_url: RedisDsn
     opensearch_url: str = "http://localhost:9200"
     # Alias name prefix; versioned indices are "<prefix>-products-<timestamp>" behind the alias.
@@ -49,6 +51,15 @@ class Settings(BaseSettings):
     app_version: str = "dev"  # set by the deploy (e.g. git SHA) to tag errors with a release
     disk_warn_pct: float = Field(default=80, gt=0, le=100)
     disk_critical_pct: float = Field(default=90, gt=0, le=100)
+
+    # Data retention in days per table (0 = keep forever, the default). The business decides the
+    # values; app/modules/system/retention.py enforces safe minimums.
+    retention_product_events_days: int = Field(default=0, ge=0)
+    retention_search_events_days: int = Field(default=0, ge=0)
+    retention_audit_logs_days: int = Field(default=0, ge=0)
+    retention_sync_logs_days: int = Field(default=0, ge=0)
+    retention_price_history_days: int = Field(default=0, ge=0)
+    retention_ranking_history_days: int = Field(default=0, ge=0)
 
     # Request rate limits (Redis). Only ever disabled in the test suite.
     rate_limits_enabled: bool = True

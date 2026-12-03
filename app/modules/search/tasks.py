@@ -10,8 +10,10 @@ from app.modules.ranking.engine import RankingEngine
 from app.modules.search.client import new_client
 from app.modules.search.indexer import index_products, reindex_all
 from app.workers.celery_app import celery_app
+from app.workers.dispatch import flush_flag_key, pending_key, sync_redis
 
 PREFIX = "app.modules.search.tasks."
+FLUSH_BATCH = 500
 
 
 def _run(fn: Any) -> Any:
@@ -40,6 +42,24 @@ def index_products_task(product_ids: list[str]) -> dict[str, int]:
 
     result: dict[str, int] = _run(_go)
     return result
+
+
+@celery_app.task(name=PREFIX + "flush_pending_index")  # type: ignore[untyped-decorator]
+def flush_pending_index() -> int:
+    """Index every product queued via enqueue_search_index, in bulk batches."""
+    r = sync_redis()
+    r.delete(flush_flag_key())  # anything queued from now on schedules a new flush
+    total = 0
+    while True:
+        ids = r.spop(pending_key(), FLUSH_BATCH)
+        if not ids:
+            return total
+        try:
+            index_products_task.run(list(ids))  # in-process: one ranking + bulk index per batch
+        except Exception:
+            r.sadd(pending_key(), *ids)  # nothing is lost: retried by the next flush
+            raise
+        total += len(ids)
 
 
 @celery_app.task(name=PREFIX + "reindex_all")  # type: ignore[untyped-decorator]

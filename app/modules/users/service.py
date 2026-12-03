@@ -79,6 +79,19 @@ class AuthService:
             return  # already invalid: nothing to do, and don't reveal anything
         await self._revoke_family(row.family_id, "logout")
 
+    async def change_password(
+        self, user: User, current: str, new: str, client: ClientInfo | None = None
+    ) -> TokenPair:
+        """Verify the current password, set the new one, end every other session, and return
+        fresh tokens for this device (so the user stays logged in here)."""
+        if not verify_password(current, user.password_hash):
+            raise AuthenticationError("Current password is incorrect")
+        if verify_password(new, user.password_hash):
+            raise ConflictError("New password must be different from the current one")
+        user.password_hash = hash_password(new)
+        await self.logout_all(user.id)
+        return await self._issue(user, family_id=uuid.uuid4(), client=client)
+
     async def logout_all(self, user_id: uuid.UUID) -> int:
         result = await self.s.execute(
             update(RefreshToken)
