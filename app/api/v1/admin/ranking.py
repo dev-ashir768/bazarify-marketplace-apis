@@ -1,0 +1,99 @@
+import uuid
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, status
+from sqlalchemy import func, select
+
+from app.core.deps import SessionDep, require_permission
+from app.modules.ranking.models import ModelVersion
+from app.modules.ranking.schemas import RankingExplanation, RankingRuleIn, RankingRuleOut, RankingRuleUpdate
+from app.modules.ranking.service import RankingRuleService
+from app.modules.recommendations.models import RecommendationResult
+from app.modules.tracking.models import ProductStats
+from app.modules.users.models import User
+from app.workers.celery_app import celery_app
+
+router = APIRouter(prefix="/admin", tags=["admin: ranking & recommendations"])
+
+CanRead = Annotated[User, Depends(require_permission("catalog:read"))]
+CanManage = Annotated[User, Depends(require_permission("catalog:manage"))]
+TASKS = "app.modules.ranking.tasks."
+
+
+@router.get("/ranking-rules", response_model=list[RankingRuleOut])
+async def list_rules(_: CanRead, session: SessionDep) -> list[RankingRuleOut]:
+    return await RankingRuleService(session).list_rules()
+
+
+@router.post("/ranking-rules", response_model=RankingRuleOut, status_code=status.HTTP_201_CREATED)
+async def create_rule(data: RankingRuleIn, user: CanManage, session: SessionDep) -> RankingRuleOut:
+    svc = RankingRuleService(session)
+    rule = await svc.create(data, user)
+    out = RankingRuleOut.model_validate(rule)
+    path = await svc.scope_path(rule)
+    await session.commit()
+    celery_app.send_task(TASKS + "recompute_rankings", kwargs={"category_path": path})
+    return out
+
+
+@router.patch("/ranking-rules/{rule_id}", response_model=RankingRuleOut)
+async def update_rule(
+    rule_id: uuid.UUID, data: RankingRuleUpdate, user: CanManage, session: SessionDep
+) -> RankingRuleOut:
+    svc = RankingRuleService(session)
+    rule = await svc.update(rule_id, data, user)
+    out = RankingRuleOut.model_validate(rule)
+    path = await svc.scope_path(rule)
+    await session.commit()
+    celery_app.send_task(TASKS + "recompute_rankings", kwargs={"category_path": path})
+    return out
+
+
+@router.get("/products/{product_id}/ranking", response_model=RankingExplanation)
+async def explain_ranking(product_id: uuid.UUID, _: CanRead, session: SessionDep) -> RankingExplanation:
+    return await RankingRuleService(session).explain(product_id)
+
+
+@router.post("/ranking/recompute", status_code=status.HTTP_202_ACCEPTED)
+async def recompute(_: CanManage) -> dict[str, str]:
+    return {"task_id": celery_app.send_task(TASKS + "recompute_rankings").id}
+
+
+@router.get("/recommendations")
+async def recommendation_status(_: CanRead, session: SessionDep) -> dict[str, Any]:
+    latest = {}
+    for kind in ("ranking", "recommendations:related"):
+        run = await session.scalar(
+            select(ModelVersion)
+            .where(ModelVersion.kind == kind)
+            .order_by(ModelVersion.started_at.desc())
+            .limit(1)
+        )
+        latest[kind] = (
+            {
+                "version": run.version,
+                "status": run.status,
+                "rows": run.rows,
+                "started_at": run.started_at,
+                "finished_at": run.finished_at,
+            }
+            if run
+            else None
+        )
+    related_rows = await session.scalar(select(func.count()).where(RecommendationResult.kind == "related"))
+    stats_updated = await session.scalar(select(func.max(ProductStats.updated_at)))
+    return {
+        "runs": latest,
+        "related_pairs": related_rows,
+        "products_with_engagement": await session.scalar(
+            select(func.count()).where(ProductStats.popularity_score > 0)
+        ),
+        "stats_updated_at": stats_updated,
+    }
+
+
+@router.post("/recommendations/recompute", status_code=status.HTTP_202_ACCEPTED)
+async def recompute_recommendations(_: CanManage) -> dict[str, str]:
+    """Refresh engagement stats, then related products (queued in that order)."""
+    celery_app.send_task(TASKS + "refresh_product_stats")
+    return {"task_id": celery_app.send_task(TASKS + "compute_related").id}

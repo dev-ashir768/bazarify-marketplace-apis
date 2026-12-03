@@ -19,7 +19,9 @@ from app.modules.catalog.models import (
 )
 from app.modules.images.schemas import media_url
 from app.modules.images.service import product_galleries
+from app.modules.ranking.models import ProductRanking
 from app.modules.reviews.models import RatingAggregate
+from app.modules.tracking.models import ProductStats
 
 SEARCHABLE_STATUSES = (ProductStatus.ACTIVE,)
 LISTING_VARIANT = "medium"
@@ -82,6 +84,14 @@ async def build_documents(
             first_offer_image[pid] = image_urls[0]
 
     galleries = await product_galleries(session, sids)
+    ranks = {
+        r.product_id: r.score
+        for r in await session.scalars(select(ProductRanking).where(ProductRanking.product_id.in_(sids)))
+    }
+    pop = {
+        st.product_id: st.popularity_score
+        for st in await session.scalars(select(ProductStats).where(ProductStats.product_id.in_(sids)))
+    }
     ratings = {
         a.product_id: a
         for a in await session.scalars(select(RatingAggregate).where(RatingAggregate.product_id.in_(sids)))
@@ -130,7 +140,8 @@ async def build_documents(
                 "rating": ratings[p.id].rating_adjusted if p.id in ratings else 0.0,
                 "rating_avg": ratings[p.id].rating_avg if p.id in ratings else 0.0,
                 "review_count": ratings[p.id].review_count if p.id in ratings else 0,
-                "popularity": 0.0,
+                "popularity": pop.get(p.id, 0.0),
+                "rank_score": ranks.get(p.id, 0.0),
                 "image_id": str(primary.id) if primary else None,
                 "image_url": media_url(primary.id, LISTING_VARIANT)
                 if primary

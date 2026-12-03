@@ -157,6 +157,31 @@ Admin: /admin/reviews (queue, moderate, logs), /admin/review-reports (resolve), 
 - `verified_purchase` is a hook (`reviews/service.py: verify_purchase`) for the commerce phase.
 - Rate limits (Redis): reviews 10/h, reports 20/h, votes 120/h, image uploads 30/h per user.
 
+## Tracking, ranking & recommendations
+
+```
+POST /events                      (batch; anonymous visitors send X-Session-Id)
+GET/PUT/DELETE /users/wishlist[/{product_id}]
+GET /recommendations              (personalized; cold start -> trending + popular)
+GET /recommendations/trending|popular?category=   GET /recommendations/similar/{id}
+GET /products/{id}/related        GET /recommendations/recently-viewed
+Admin: /admin/ranking-rules, /admin/products/{id}/ranking (explain), /admin/ranking/recompute,
+       /admin/recommendations (status), /admin/recommendations/recompute
+```
+
+- Events: view/click/cart from the client; wishlist, review and (later) purchase events are recorded
+  server-side. Searches are logged and return `search_id`; send it back as `context.search_id` with
+  clicks (and `rec_kind` for recommendation clicks) so conversion can be measured.
+- `product_stats` (every 15 min): 30-day weighted popularity and trending (today vs. own baseline).
+- Ranking (`ranking/factors.py`): 9 normalized factors x admin weights; the most specific active
+  rule for a product's category (or ancestor) wins, else the default rule. Scores, factor values and
+  contributions are stored (explainable); history is appended on changes >= 0.01. Recomputed hourly,
+  on rule changes, and for any product being re-indexed.
+- Search multiplies text relevance by `1 + 1.5*in_stock + 2*rank_score`; browsing without a query
+  is ordered by rank.
+- Related ("also viewed"): same visitor + same day co-occurrence, cosine-scored, every 6h;
+  sessions touching > 50 products/day are ignored. Each run is recorded in `model_versions`.
+
 ## Celery queues
 
 | Queue | Work |
@@ -181,4 +206,5 @@ docker compose up -d --build   # runs migrations, then api, workers, beat, nginx
 - [x] Phase 4: image pipeline (secure fetch, validation, quality checks, WebP variants), VPS cache (TTL + LRU), delivery, admin
 - [x] Phase 5: OpenSearch search (typo tolerance, SKU/barcode lookup, filters, multi-select facets, suggestions), zero-downtime reindex, DB fallback
 - [x] Phase 6: reviews & ratings (moderation, votes, reports, photos, confidence-adjusted rating, authorized imports)
-- [ ] Phase 7+: ranking, recommendations, behavior tracking, analytics, admin
+- [x] Phase 7: behavior tracking, wishlist, engagement stats, rule-based ranking (explainable, per-category), recommendations
+- [ ] Phase 8: analytics dashboards (search, product, ranking, recommendation, cache), audit logs, admin

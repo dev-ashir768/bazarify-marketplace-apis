@@ -199,22 +199,17 @@ def build_search(p: SearchParams) -> dict[str, Any]:
         "query": {
             "function_score": {
                 "query": query,
+                # multiplier = 1 + 1.5 (in stock) + 2 * rank_score: ranking re-orders results
+                # with similar text relevance but never outweighs a much better text match.
                 "functions": [
+                    {"weight": 1},
                     {"filter": {"term": {"in_stock": True}}, "weight": 1.5},
                     {
                         "field_value_factor": {
-                            "field": "rating",
-                            "modifier": "log2p",
+                            "field": "rank_score",
+                            "modifier": "none",
                             "missing": 0,
-                            "factor": 0.2,
-                        }
-                    },
-                    {
-                        "field_value_factor": {
-                            "field": "popularity",
-                            "modifier": "log1p",
-                            "missing": 0,
-                            "factor": 0.1,
+                            "factor": 2,
                         }
                     },
                 ],

@@ -6,12 +6,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from app.core.deps import SessionDep
+from app.core.deps import OptionalUser, SessionDep, VisitorSession
 from app.core.exceptions import AppError
 from app.modules.search.client import get_client
 from app.modules.search.query import MAX_WINDOW, SearchParams, SearchSort
 from app.modules.search.schemas import SearchResponse, SuggestResponse
 from app.modules.search.service import SearchService
+from app.modules.tracking.service import TrackingService
 
 router = APIRouter(tags=["search"])
 
@@ -30,6 +31,8 @@ def _parse_attrs(values: list[str]) -> dict[str, list[str]]:
 @router.get("/products/search", response_model=SearchResponse)
 async def search_products(
     session: SessionDep,
+    user: OptionalUser,
+    session_id: VisitorSession,
     q: Annotated[str | None, Query(max_length=200)] = None,
     category: Annotated[str | None, Query(description="Category path; includes subcategories")] = None,
     brand: Annotated[list[str], Query(description="Brand slug; repeat for OR")] = [],  # noqa: B006
@@ -57,7 +60,26 @@ async def search_products(
         offset=offset,
         with_facets=facets,
     )
-    return await SearchService(session, get_client()).search(params)
+    result = await SearchService(session, get_client()).search(params)
+    if params.q or category or brand or attr:  # plain browsing isn't a search
+        filters = {
+            k: v
+            for k, v in {
+                "category": category,
+                "brand": brand,
+                "attr": attr,
+                "min_price": str(min_price) if min_price is not None else None,
+                "max_price": str(max_price) if max_price is not None else None,
+                "in_stock": in_stock,
+                "sort": sort,
+            }.items()
+            if v not in (None, [], "")
+        }
+        search_id = await TrackingService(session).record_search(
+            params.q, filters, result.total, user.id if user else None, session_id
+        )
+        result.search_id = str(search_id)
+    return result
 
 
 @router.get("/products/suggest", response_model=SuggestResponse)

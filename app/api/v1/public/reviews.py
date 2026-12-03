@@ -22,6 +22,8 @@ from app.modules.reviews.schemas import (
     VoteIn,
 )
 from app.modules.reviews.service import ReviewService, get_review_storage, review_image_url
+from app.modules.tracking.models import EventType
+from app.modules.tracking.service import TrackingService
 from app.workers.dispatch import enqueue_search_index
 
 router = APIRouter(tags=["reviews"])
@@ -76,6 +78,7 @@ async def create_review(
 ) -> MyReviewOut:
     svc = ReviewService(session)
     review = await svc.create(product_id, user, data)
+    await TrackingService(session).record(EventType.REVIEW_SUBMIT, review.product_id, user.id)
     out = await _mine(svc, review)
     await _commit_and_reindex(session, svc)
     return out

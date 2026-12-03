@@ -36,6 +36,15 @@ celery_app.conf.update(
             "task": "app.modules.catalog.tasks.normalize_pending",
             "schedule": 600.0,
         },
+        # Engagement aggregates (popularity, trending) from tracked events.
+        "product-stats": {"task": "app.modules.ranking.tasks.refresh_product_stats", "schedule": 900.0},
+        # Full ranking recompute (stats, freshness, price position change continuously).
+        "ranking-recompute": {"task": "app.modules.ranking.tasks.recompute_rankings", "schedule": 3600.0},
+        # "Also viewed" co-occurrence recommendations.
+        "related-recommendations": {
+            "task": "app.modules.ranking.tasks.compute_related",
+            "schedule": 6 * 3600.0,
+        },
         # SRS 8.5: expire + LRU-evict the image cache every 6 hours.
         "image-cache-cleanup": {
             "task": "app.modules.images.tasks.cleanup_cache",
@@ -54,5 +63,11 @@ celery_app.conf.update(
     },
 )
 celery_app.autodiscover_tasks(
-    ["app.modules.providers", "app.modules.catalog", "app.modules.images", "app.modules.search"]
+    [
+        "app.modules.providers",
+        "app.modules.catalog",
+        "app.modules.images",
+        "app.modules.search",
+        "app.modules.ranking",
+    ]
 )

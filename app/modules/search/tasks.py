@@ -6,6 +6,7 @@ from dataclasses import asdict
 from typing import Any
 
 from app.core.db import worker_sessionmaker
+from app.modules.ranking.engine import RankingEngine
 from app.modules.search.client import new_client
 from app.modules.search.indexer import index_products, reindex_all
 from app.workers.celery_app import celery_app
@@ -32,7 +33,10 @@ def _run(fn: Any) -> Any:
 )
 def index_products_task(product_ids: list[str]) -> dict[str, int]:
     async def _go(s: Any, client: Any) -> dict[str, int]:
-        return asdict(await index_products(s, client, [uuid.UUID(p) for p in product_ids]))
+        ids = [uuid.UUID(p) for p in product_ids]
+        await RankingEngine(s).compute(ids)  # fresh score for changed products (price, rating, ...)
+        await s.commit()
+        return asdict(await index_products(s, client, ids))
 
     result: dict[str, int] = _run(_go)
     return result

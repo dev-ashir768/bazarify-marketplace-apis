@@ -63,6 +63,8 @@ class SearchResponse(BaseModel):
     # True when OpenSearch was unavailable and results came from the database fallback
     # (no typo tolerance or facets).
     degraded: bool = False
+    # Send back as context.search_id with click events -> search conversion analytics.
+    search_id: str | None = None
 
 
 class SuggestProduct(BaseModel):
