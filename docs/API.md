@@ -13,10 +13,17 @@ Postman, or run the API locally and visit `http://localhost:8000/docs`.
 
 ## 1. Conventions
 
-**Errors** always look like this:
+**Errors** always look like this, for every endpoint and status (including 404/405/500):
 
 ```json
-{ "error": { "code": "conflict", "message": "Email already registered" } }
+{ "error": { "code": "conflict", "message": "Email already registered", "request_id": "7de68eda..." } }
+```
+
+Validation errors add `fields`, so forms can show each message under its input:
+
+```json
+{ "error": { "code": "validation_error", "message": "Some fields are invalid", "request_id": "...",
+             "fields": [ { "field": "customer.phone", "location": "body", "message": "..." } ] } }
 ```
 
 | HTTP | `code` | Meaning / what the client should do |
@@ -25,9 +32,15 @@ Postman, or run the API locally and visit `http://localhost:8000/docs`.
 | 401 | `unauthorized` | Not logged in / token expired: refresh the token (section 2), else log in. |
 | 403 | `forbidden` | Logged in but not allowed. |
 | 404 | `not_found` | Missing, or deliberately hidden (e.g. wrong tracking token). |
+| 405 | `method_not_allowed` | Wrong HTTP method (a frontend bug). |
 | 409 | `conflict` / `quote_changed` | Duplicate or stale data. Checkout: see section 6. |
-| 422 | – | Validation error (FastAPI format: `detail[].loc` + `msg`), e.g. bad phone number. |
+| 422 | `validation_error` | Show `fields[].message` next to `fields[].field` (dotted path; `null` = whole body, e.g. invalid JSON). |
 | 429 | `rate_limited` | Too many requests; wait `Retry-After` seconds. |
+| 500 | `internal_error` | Our bug. Show a generic message; the details are in the server logs. |
+
+Every response has an **`X-Request-ID`** header (also `error.request_id`). Show it on error screens
+("Ref: ...") so a reported problem can be found in the logs. You may send your own `X-Request-ID`
+(8-64 chars of letters, digits, `.`, `_`, `-`) to follow one request end to end.
 
 **Pagination**: `?limit=&offset=`; responses contain `items`, `total`, `limit`, `offset`.
 
