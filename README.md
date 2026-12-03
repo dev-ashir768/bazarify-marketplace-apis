@@ -267,8 +267,8 @@ disk doesn't survive losing the VPS.
   health + disk (it goes read-only at 95%), last runs of ranking/recommendations/backups.
 - `check_disk` (every 15 min) logs warnings/errors; at critical it evicts half of the disposable
   image cache.
-- Errors: set `SENTRY_DSN` (Sentry or self-hosted GlitchTip) and `APP_VERSION` (e.g. git SHA).
-  Events are scrubbed: no cookies, auth headers, bodies, query strings or user IPs/emails.
+- Errors go to structured JSON logs (`docker compose logs`); set `APP_VERSION` (e.g. git SHA)
+  to tag the running build.
 - Every failed/retried Celery task is logged as `task_failed` / `task_retry` (JSON logs in prod).
 
 ## CI

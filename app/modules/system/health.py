@@ -1,7 +1,7 @@
 """System health snapshot + disk checks (SRS 21: monitoring, disk usage, cache limits).
 
 Used by GET /admin/system/health and by the periodic `check_disk` task, which logs warnings or
-errors (picked up by Sentry when enabled) and frees the disposable image cache when disk is
+errors and frees the disposable image cache when disk is
 critical. Every probe is independent: one failing dependency never hides the others.
 """
 

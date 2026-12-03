@@ -10,7 +10,6 @@ from app.core.config import get_settings
 from app.core.db import engine
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
-from app.core.monitoring import init_monitoring
 from app.modules.audit.middleware import AuditMiddleware
 from app.modules.search.client import close_client as close_search_client
 
@@ -18,7 +17,6 @@ from app.modules.search.client import close_client as close_search_client
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(json_logs=settings.is_production)
-    init_monitoring("api")
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

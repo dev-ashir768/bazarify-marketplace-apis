@@ -3,30 +3,23 @@
 from typing import Any
 
 from celery import Celery
-from celery.signals import task_failure, task_retry, worker_process_init
+from celery.signals import task_failure, task_retry
 from kombu import Queue  # type: ignore[attr-defined]
 
 import app.models  # noqa: F401 - load every model so FKs across modules resolve
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
-from app.core.monitoring import init_monitoring
 
 settings = get_settings()
 configure_logging(json_logs=settings.is_production)
-init_monitoring("worker")
 log = get_logger("celery")
-
-
-@worker_process_init.connect  # type: ignore[untyped-decorator]
-def _init_child(**_: Any) -> None:
-    init_monitoring("worker")  # prefork children need their own client
 
 
 @task_failure.connect  # type: ignore[untyped-decorator]
 def _on_failure(
     sender: Any = None, task_id: str | None = None, exception: BaseException | None = None, **_: Any
 ) -> None:
-    # Structured, greppable record of every failed task (Sentry also captures it when enabled).
+    # Structured, greppable record of every failed task.
     log.error("task_failed", task=getattr(sender, "name", None), task_id=task_id, error=repr(exception)[:500])
 
 

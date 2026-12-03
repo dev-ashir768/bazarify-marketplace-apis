@@ -4,31 +4,7 @@ import pytest
 from httpx import AsyncClient
 
 from app.core.config import get_settings
-from app.core.monitoring import init_monitoring, scrub
 from app.modules.system import health
-
-
-def test_scrub_removes_personal_data() -> None:
-    event = {
-        "request": {
-            "headers": {
-                "Authorization": "Bearer t",
-                "Cookie": "c",
-                "User-Agent": "ua",
-                "X-Forwarded-For": "1.2.3.4",
-            },
-            "cookies": {"s": "1"},
-            "data": {"password": "p"},
-            "query_string": "token=abc",
-        },
-        "user": {"id": "u1", "ip_address": "1.2.3.4", "email": "a@b.c"},
-    }
-    assert scrub(event) == {"request": {"headers": {"User-Agent": "ua"}}, "user": {"id": "u1"}}
-
-
-def test_monitoring_disabled_without_dsn() -> None:
-    assert get_settings().sentry_dsn is None
-    assert init_monitoring("test") is False
 
 
 def test_disk_thresholds(monkeypatch: pytest.MonkeyPatch) -> None:
