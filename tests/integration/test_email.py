@@ -184,3 +184,15 @@ async def test_no_email_without_address_and_failed_delivery_retries(
     assert statuses[-1] == NotificationStatus.FAILED
     final = (await _outbox(sessionmaker, to_address=email))[0]
     assert final.attempts == MAX_ATTEMPTS and final.last_error and final.body_text is None
+
+
+async def test_staff_reset_link_points_to_portal(client: AsyncClient, sessionmaker: Any) -> None:
+    from app.cli import create_super_admin
+
+    email = f"staff-{uuid.uuid4().hex[:6]}@example.com"
+    await create_super_admin(email, "staff-password-1")
+    await client.post(f"{API}/auth/forgot-password", json={"email": email})
+    n = (await _outbox(sessionmaker, to_address=email))[0]
+    s = get_settings()
+    assert f"{s.portal_url}/reset-password?token=" in (n.body_text or "")
+    assert s.frontend_url not in (n.body_text or "")

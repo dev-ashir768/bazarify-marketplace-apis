@@ -120,7 +120,7 @@ class AuthService:
             "password_reset",
             {
                 "name": (user.full_name or "").split(" ")[0],
-                "reset_url": f"{get_settings().frontend_url.rstrip('/')}/reset-password?token={token}",
+                "reset_url": f"{_reset_base(user).rstrip('/')}/reset-password?token={token}",
                 "minutes": int(RESET_TTL.total_seconds() // 60),
             },
             user_id=user.id,
@@ -188,6 +188,13 @@ async def prune_refresh_tokens(session: AsyncSession) -> int:
         delete(RefreshToken).where(RefreshToken.expires_at < func.now() - timedelta(days=1))
     )
     return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
+
+def _reset_base(user: User) -> str:
+    """Staff reset their password on the portal, shoppers on the website."""
+    s = get_settings()
+    staff = user.is_super_admin or bool(user.permission_codes)
+    return s.portal_url if staff else s.frontend_url
 
 
 def _sha256(token: str) -> str:

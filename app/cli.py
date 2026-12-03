@@ -12,6 +12,8 @@ import asyncio
 import getpass
 import sys
 
+from pydantic import EmailStr, TypeAdapter, ValidationError
+
 import app.models  # noqa: F401 - load every model so FKs across modules resolve
 from app.core.db import worker_sessionmaker
 from app.core.security import hash_password
@@ -57,6 +59,10 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.cmd in ("create-super-admin", "create-admin"):
+        try:  # same rules as login, so the account can actually sign in
+            args.email = TypeAdapter(EmailStr).validate_python(args.email)
+        except ValidationError:
+            sys.exit(f"Invalid email address: {args.email}")
         password = sys.stdin.readline().rstrip("\n") if args.password_stdin else getpass.getpass("Password: ")
         if len(password) < 8:
             sys.exit("Password too short")
