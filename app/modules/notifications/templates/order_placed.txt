@@ -1,0 +1,10 @@
+Hi {{ name }},
+
+Thank you for your order {{ number }}. Pay in cash when it arrives.
+{% if parts|length > 1 %}Your items come from {{ parts|length }} sellers and will arrive in separate deliveries.
+{% endif %}
+{% include "_order_items.txt" %}
+
+Deliver to: {{ address }}
+
+Track your order: {{ track_url }}

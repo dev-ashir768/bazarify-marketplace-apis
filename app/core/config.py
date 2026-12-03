@@ -52,6 +52,18 @@ class Settings(BaseSettings):
     disk_warn_pct: float = Field(default=80, gt=0, le=100)
     disk_critical_pct: float = Field(default=90, gt=0, le=100)
 
+    # Email. "console" logs emails (development); "smtp" sends them (any provider: Gmail/Zoho/
+    # Brevo/SES SMTP...). FRONTEND_URL builds links in emails (reset password, order tracking).
+    email_backend: Literal["console", "smtp"] = "console"
+    email_from: str = "Bazarify <no-reply@bazarify.app>"
+    smtp_host: str = "localhost"
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_starttls: bool = True  # port 587; use smtp_ssl for port 465
+    smtp_ssl: bool = False
+    frontend_url: str = "https://bazarify.app"
+
     # Data retention in days per table (0 = keep forever, the default). The business decides the
     # values; app/modules/system/retention.py enforces safe minimums.
     retention_product_events_days: int = Field(default=0, ge=0)

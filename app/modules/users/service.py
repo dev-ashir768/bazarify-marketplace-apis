@@ -1,3 +1,5 @@
+import hashlib
+import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -10,13 +12,15 @@ from app.core.config import get_settings
 from app.core.exceptions import AuthenticationError, ConflictError
 from app.core.logging import get_logger
 from app.core.security import burn_password_check, create_token, decode_token, hash_password, verify_password
-from app.modules.users.models import RefreshToken, User
+from app.modules.notifications.service import queue_email
+from app.modules.users.models import PasswordResetToken, RefreshToken, User
 from app.modules.users.repository import UserRepository
 from app.modules.users.schemas import RegisterIn, TokenPair
 
 log = get_logger(__name__)
 DEFAULT_ROLE = "customer"
 INVALID_REFRESH = "Invalid refresh token"
+RESET_TTL = timedelta(minutes=30)
 ROTATION_GRACE = timedelta(seconds=10)
 
 
@@ -92,6 +96,48 @@ class AuthService:
         await self.logout_all(user.id)
         return await self._issue(user, family_id=uuid.uuid4(), client=client)
 
+    async def request_password_reset(self, email: str) -> bool:
+        """Queue a reset email if the account exists. Callers always answer the same way, so this
+        can't be used to find out which emails are registered. Returns True if an email was queued."""
+        user = await self.repo.get_by_email(email)
+        if user is None or not user.is_active:
+            return False
+        # Only the newest link works.
+        await self.s.execute(
+            update(PasswordResetToken)
+            .where(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))
+            .values(used_at=func.now())
+        )
+        token = secrets.token_urlsafe(32)
+        self.s.add(
+            PasswordResetToken(
+                token_hash=_sha256(token), user_id=user.id, expires_at=datetime.now(UTC) + RESET_TTL
+            )
+        )
+        queue_email(
+            self.s,
+            user.email,
+            "password_reset",
+            {
+                "name": (user.full_name or "").split(" ")[0],
+                "reset_url": f"{get_settings().frontend_url.rstrip('/')}/reset-password?token={token}",
+                "minutes": int(RESET_TTL.total_seconds() // 60),
+            },
+            user_id=user.id,
+        )
+        return True
+
+    async def reset_password(self, token: str, new_password: str) -> None:
+        row = await self.s.get(PasswordResetToken, _sha256(token), with_for_update=True)
+        if row is None or row.used_at is not None or row.expires_at <= datetime.now(UTC):
+            raise AuthenticationError("This reset link is invalid or has expired; request a new one")
+        user = await self.repo.get(row.user_id)
+        if user is None or not user.is_active:
+            raise AuthenticationError("This reset link is invalid or has expired; request a new one")
+        row.used_at = func.now()
+        user.password_hash = hash_password(new_password)
+        await self.logout_all(user.id)  # a reset usually means "someone else may have my password"
+
     async def logout_all(self, user_id: uuid.UUID) -> int:
         result = await self.s.execute(
             update(RefreshToken)
@@ -142,3 +188,7 @@ async def prune_refresh_tokens(session: AsyncSession) -> int:
         delete(RefreshToken).where(RefreshToken.expires_at < func.now() - timedelta(days=1))
     )
     return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
+
+def _sha256(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()

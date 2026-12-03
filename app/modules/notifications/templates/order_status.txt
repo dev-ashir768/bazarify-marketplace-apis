@@ -1,0 +1,7 @@
+Hi {{ name }},
+
+{{ message }}
+
+{% include "_order_items.txt" %}
+
+Track your order: {{ track_url }}

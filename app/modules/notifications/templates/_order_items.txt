@@ -1,0 +1,9 @@
+{% for part in parts %}
+{{ part.vendor_name }}{% if part.tracking_number %} (tracking {{ part.tracking_number }}){% endif %}
+
+{% for item in part["items"] %}
+  {{ item.quantity }} x {{ item.title }}{% for k, v in item.options.items() %} ({{ k }}: {{ v }}){% endfor %}  {{ item.line_total | money }}
+{% endfor %}
+  Delivery  {{ part.delivery_fee | money }}
+{% endfor %}
+Total (cash on delivery): {{ grand_total | money }}

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.core.logging import get_logger
+from app.modules.orders.emails import queue_status_change
 from app.modules.orders.models import (
     Order,
     OrderStatus,
@@ -131,6 +132,7 @@ class FulfilmentService:
             )
             order.status = new
             await self.s.flush()  # readers that reload the order must see the new status
+            await queue_status_change(self.s, order, new)
 
     def _request(self, vo: VendorOrder, order: Order) -> VendorOrderRequest:
         return VendorOrderRequest(

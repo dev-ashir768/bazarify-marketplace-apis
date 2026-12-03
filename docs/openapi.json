@@ -1459,6 +1459,20 @@
         "title": "Facets",
         "type": "object"
       },
+      "ForgotPasswordIn": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "ForgotPasswordIn",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1887,6 +1901,18 @@
       },
       "ImageSettings": {
         "properties": {
+          "avif_enabled": {
+            "default": true,
+            "title": "Avif Enabled",
+            "type": "boolean"
+          },
+          "avif_quality": {
+            "default": 55,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Avif Quality",
+            "type": "integer"
+          },
           "blur_threshold": {
             "minimum": 0.0,
             "title": "Blur Threshold",
@@ -1957,6 +1983,30 @@
       },
       "ImageSettingsUpdate": {
         "properties": {
+          "avif_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avif Enabled"
+          },
+          "avif_quality": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avif Quality"
+          },
           "blur_threshold": {
             "anyOf": [
               {
@@ -4699,6 +4749,36 @@
         "title": "RankingHistoryPoint",
         "type": "object"
       },
+      "RankingMLConfigIn": {
+        "properties": {
+          "alpha": {
+            "default": 0.0,
+            "maximum": 0.5,
+            "minimum": 0.0,
+            "title": "Alpha",
+            "type": "number"
+          },
+          "auto_update": {
+            "default": false,
+            "title": "Auto Update",
+            "type": "boolean"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          }
+        },
+        "title": "RankingMLConfigIn",
+        "type": "object"
+      },
       "RankingRuleIn": {
         "properties": {
           "category_id": {
@@ -5120,6 +5200,28 @@
         ],
         "title": "ReportStatus",
         "type": "string"
+      },
+      "ResetPasswordIn": {
+        "properties": {
+          "new_password": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "New Password",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 200,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "new_password"
+        ],
+        "title": "ResetPasswordIn",
+        "type": "object"
       },
       "ResolveReportIn": {
         "properties": {
@@ -9194,6 +9296,111 @@
         ]
       }
     },
+    "/api/v1/admin/ranking/ml": {
+      "get": {
+        "description": "Active blend (model + alpha) and recent training runs with their validation metrics.",
+        "operationId": "ml_status_api_v1_admin_ranking_ml_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Ml Status Api V1 Admin Ranking Ml Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ml Status",
+        "tags": [
+          "admin: ranking & recommendations"
+        ]
+      },
+      "put": {
+        "description": "Choose the model and its blend weight (alpha 0 = rules only). Rankings recompute after.",
+        "operationId": "ml_configure_api_v1_admin_ranking_ml_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RankingMLConfigIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Ml Configure Api V1 Admin Ranking Ml Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ml Configure",
+        "tags": [
+          "admin: ranking & recommendations"
+        ]
+      }
+    },
+    "/api/v1/admin/ranking/ml/train": {
+      "post": {
+        "description": "Train now (seconds even for large catalogs). Doesn't change ranking until activated.",
+        "operationId": "ml_train_api_v1_admin_ranking_ml_train_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Ml Train Api V1 Admin Ranking Ml Train Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ml Train",
+        "tags": [
+          "admin: ranking & recommendations"
+        ]
+      }
+    },
     "/api/v1/admin/ranking/recompute": {
       "post": {
         "operationId": "recompute_api_v1_admin_ranking_recompute_post",
@@ -10659,6 +10866,52 @@
         ]
       }
     },
+    "/api/v1/auth/forgot-password": {
+      "post": {
+        "description": "Emails a reset link (valid 30 minutes) if the account exists. Same answer either way.",
+        "operationId": "forgot_password_api_v1_auth_forgot_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Forgot Password Api V1 Auth Forgot Password Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forgot Password",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "operationId": "login_api_v1_auth_login_post",
@@ -10833,6 +11086,41 @@
           }
         },
         "summary": "Register",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/reset-password": {
+      "post": {
+        "description": "Sets the new password and signs out every device.",
+        "operationId": "reset_password_api_v1_auth_reset_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Password",
         "tags": [
           "auth"
         ]

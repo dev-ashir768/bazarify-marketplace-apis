@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block body %}
+<p>Hi {{ name }},</p>
+<p>{{ message }}</p>
+{% include "_order_items.html" %}
+{% with url=track_url, label="Track your order" %}{% include "_button.html" %}{% endwith %}
+{% endblock %}

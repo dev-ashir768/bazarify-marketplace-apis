@@ -102,12 +102,15 @@ offer image URLs -> product_images (sync_product_images, after normalize)
   -> process_image (queue: images): secure download -> validate -> inspect quality
      -> WebP variants (never upscaled) -> VPS cache (image_cache_entries + files)
 GET /api/v1/media/{image_id}/{variant}
-  hit  -> cached WebP (ETag, long browser cache)
+  hit  -> cached AVIF (browser sends Accept: image/avif) or WebP (ETag, long cache, Vary: Accept)
   miss -> queue generation + 302 to the provider URL; broken source -> fallback image
 ```
 
 - Provider URLs stay the source of truth; the cache is disposable and regenerates on demand.
 - Only `eager_variants` (small, medium) are generated at ingest; others on first request.
+- **AVIF** (~25% smaller than WebP) is made on demand: the first AVIF-capable request gets WebP and
+  queues the AVIF copy; later ones get AVIF. Encoding is slower, so it never runs at ingest.
+  Toggle/quality: `avif_enabled`, `avif_quality` in image settings.
 - Cache keys are content-addressed (`sha256(content, variant, size, quality)`): identical images are
   stored once, and a changed source or new quality setting automatically produces new keys.
 - Cleanup every 6h: expired entries (sliding TTL), then LRU until under 90% of the size limit.
@@ -186,6 +189,13 @@ Admin: /admin/ranking-rules, /admin/products/{id}/ranking (explain), /admin/rank
   on rule changes, and for any product being re-indexed.
 - Search multiplies text relevance by `1 + 1.5*in_stock + 2*rank_score`; browsing without a query
   is ordered by rank.
+- **Learned signal (optional)**: `POST /admin/ranking/ml/train` fits a logistic regression that
+  predicts view -> cart/purchase conversion from non-engagement factors (rating, reviews, price,
+  availability, image, freshness). Needs >= 50 products with >= 20 views and >= 30 conversions,
+  and must beat the constant baseline on a held-out 20% (otherwise `rejected`). Nothing changes
+  until an admin activates it with `PUT /admin/ranking/ml {model_id, alpha}`:
+  `score = (1 - alpha) * rules + alpha * ml` (alpha <= 0.5; 0 = off). `GET /admin/ranking/ml` shows
+  metrics and per-feature odds ratios. Retrained weekly; swapped in only if `auto_update` is on.
 - Related ("also viewed"): same visitor + same day co-occurrence, cosine-scored, every 6h;
   sessions touching > 50 products/day are ignored. Each run is recorded in `model_versions`.
 
@@ -361,6 +371,17 @@ down to base and up again; full test suite with coverage against real Postgres, 
 OpenSearch; Docker image build and compose validation; `shellcheck` on ops scripts.
 Locally: `uv run pre-commit install` runs ruff and mypy on every commit.
 
+## Email
+
+- Outbox: an email row (`notifications`) is written in the same transaction as its cause, so
+  nothing is lost or sent for a rolled-back action. A worker sends it (kicked after commit, polled
+  every 20 s), retries up to 6 times, and then clears the body (one-time links aren't kept).
+- Emails: password reset, order placed (with guest tracking link), shipped / delivered /
+  cancelled. Only sent if the customer gave an email. Templates: `notifications/templates`
+  (HTML is auto-escaped; text version included).
+- Production: `EMAIL_BACKEND=smtp` + `SMTP_*` (any provider: Brevo, Mailgun, SES, Zoho...). Set
+  SPF/DKIM for bazarify.app at the provider, or mail lands in spam.
+
 ## Authentication
 
 - Access tokens: 15 min. Refresh tokens: 30 days, stored server-side, **rotated on every refresh**
@@ -384,4 +405,5 @@ Locally: `uv run pre-commit install` runs ruff and mypy on every commit.
 - [x] Phase 7: behavior tracking, wishlist, engagement stats, rule-based ranking (explainable, per-category), recommendations
 - [x] Phase 8: analytics dashboards, daily rollups, audit log, RBAC/user admin, brand merge, readiness checks
 - [x] Phase 9 (commerce): cash-on-delivery checkout, per-vendor orders via vendor APIs, tracking, admin
-- [ ] Future: online payments, ML ranking/recommendations, notifications (SMS/email)
+- [x] Email notifications (password reset, order emails), AVIF images, learned ranking signal
+- [ ] Future: online payments, SMS notifications, frontend integration

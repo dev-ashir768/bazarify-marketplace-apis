@@ -10,7 +10,9 @@ from sqlalchemy import select
 from app.core.deps import CurrentUser, OptionalUser, SessionDep, VisitorSession
 from app.core.exceptions import AppError, NotFoundError
 from app.core.rate_limit import client_ip, enforce, ip_rate_limit
+from app.modules.notifications.tasks import kick as kick_email
 from app.modules.orders.checkout import CheckoutService, QuoteRejectedError, hash_token
+from app.modules.orders.emails import queue_order_placed
 from app.modules.orders.models import Order
 from app.modules.orders.schemas import (
     AdminOrderListItem,
@@ -77,7 +79,11 @@ async def place_order(
             },
         )
     out = PlacedOrderOut(**(await order_out(session, order)).model_dump(), tracking_token=token)
+    emailed = token is not None or user is not None  # new order (not an idempotent replay)
+    emailed = emailed and await queue_order_placed(session, order, token)
     await session.commit()
+    if emailed:
+        kick_email()
     for vo in order.vendor_orders:  # no confirmation step: straight to the vendors
         dispatch_submit(vo.id)
     enqueue_search_index(changed)  # stock moved

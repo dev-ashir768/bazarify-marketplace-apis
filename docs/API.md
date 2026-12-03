@@ -45,7 +45,13 @@ POST /auth/logout     {refresh_token}                        -> 204 (this device
 POST /auth/logout-all                     (Bearer)           -> 204 (every device)
 GET  /users/profile | PATCH /users/profile {full_name}       (Bearer)
 POST /users/password  {current_password, new_password}       (Bearer) -> new tokens; other devices signed out
+POST /auth/forgot-password {email}                           -> 202 (always, known email or not)
+POST /auth/reset-password  {token, new_password}             -> 204; every device signed out
 ```
+
+- Forgot password emails a link to `{FRONTEND_URL}/reset-password?token=...`. The website page
+  reads `token` from the URL and posts it with the new password. Links last **30 minutes**, work
+  once, and requesting a new one cancels older links. 401 = expired/used link: ask to request again.
 
 - Send `Authorization: Bearer <access_token>`. Access tokens last **15 minutes**.
 - On a 401, call `/auth/refresh` **once**, then retry the request. **Every refresh returns a new

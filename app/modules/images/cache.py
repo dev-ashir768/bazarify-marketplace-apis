@@ -33,9 +33,12 @@ HITS_KEY, MISSES_KEY = "images:cache:hits", "images:cache:misses"
 EVICT_TARGET_RATIO = 0.9
 
 
-def cache_key(content_hash: str, variant: str, s: ImageSettings) -> str:
+def cache_key(content_hash: str, variant: str, s: ImageSettings, fmt: str = "webp") -> str:
     box = s.profiles[variant]
-    raw = f"{content_hash}:{variant}:{box}:{s.webp_quality}:{CACHE_FORMAT_VERSION}"
+    if fmt == "webp":  # unchanged key for WebP so existing cache files stay valid
+        raw = f"{content_hash}:{variant}:{box}:{s.webp_quality}:{CACHE_FORMAT_VERSION}"
+    else:
+        raw = f"{content_hash}:{variant}:{box}:{s.avif_quality}:{fmt}-v1"
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -53,9 +56,9 @@ class ImageCache:
         self.storage = storage
         self.settings = settings
 
-    async def lookup(self, content_hash: str, variant: str) -> ImageCacheEntry | None:
+    async def lookup(self, content_hash: str, variant: str, fmt: str = "webp") -> ImageCacheEntry | None:
         """Valid entry whose file exists; refreshes LRU/TTL timestamps (throttled)."""
-        entry = await self.s.get(ImageCacheEntry, cache_key(content_hash, variant, self.settings))
+        entry = await self.s.get(ImageCacheEntry, cache_key(content_hash, variant, self.settings, fmt))
         if entry is None:
             return None
         now = await self._now()
@@ -67,7 +70,7 @@ class ImageCache:
         return entry
 
     async def store(self, content_hash: str, rendered: RenderedVariant) -> ImageCacheEntry:
-        key = cache_key(content_hash, rendered.name, self.settings)
+        key = cache_key(content_hash, rendered.name, self.settings, rendered.fmt)
         await self.storage.put(key, rendered.data)
         now = await self._now()
         values = {

@@ -48,7 +48,11 @@ def _redis() -> redis.Redis:
     name=PREFIX + "process_image", soft_time_limit=120, time_limit=180, acks_late=True
 )
 def process_image(
-    image_id: str, variants: list[str] | None = None, revalidate: bool = False, force: bool = False
+    image_id: str,
+    variants: list[str] | None = None,
+    revalidate: bool = False,
+    force: bool = False,
+    formats: list[str] | None = None,
 ) -> str:
     lock = _redis().lock(f"images:lock:{image_id}", timeout=LOCK_TTL_S, blocking=False)
     if not lock.acquire():
@@ -57,7 +61,9 @@ def process_image(
 
         async def _go(s: Any) -> tuple[str, uuid.UUID | None]:
             pipeline = ImagePipeline(s, get_storage(), await load_image_settings(s))
-            img = await pipeline.process(uuid.UUID(image_id), variants, revalidate=revalidate, force=force)
+            img = await pipeline.process(
+                uuid.UUID(image_id), variants, revalidate=revalidate, force=force, formats=formats or ["webp"]
+            )
             if img is None:
                 return "missing", None
             return img.quality_status.value, img.product_id

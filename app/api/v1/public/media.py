@@ -1,6 +1,9 @@
 """Image delivery (SRS 8.9).
 
-Cache hit  -> optimized WebP from the VPS cache (long browser caching, ETag).
+Cache hit  -> optimized image from the VPS cache (long browser caching, ETag).
+Format     -> AVIF when the browser's Accept header allows it and it's cached, else WebP. AVIF is
+              built on demand: the first AVIF-capable request gets WebP and queues the AVIF copy.
+              Responses carry `Vary: Accept` so CDNs/browsers keep the two apart.
 Cache miss -> queue generation and, meanwhile, redirect to the provider's original URL;
               if the source is unusable, serve a neutral fallback image.
 """
@@ -17,7 +20,8 @@ from app.core.deps import SessionDep
 from app.core.exceptions import NotFoundError
 from app.core.redis import get_redis
 from app.modules.images.cache import ImageCache, record_hit, touch_image_access
-from app.modules.images.models import ProductImage, QualityStatus
+from app.modules.images.models import ImageCacheEntry, ProductImage, QualityStatus
+from app.modules.images.processing import MEDIA_TYPES
 from app.modules.images.schemas import ImageMetadataOut, media_url
 from app.modules.images.service import UNUSABLE, pick_variant
 from app.modules.images.settings import load_image_settings
@@ -28,6 +32,16 @@ router = APIRouter(prefix="/media", tags=["media"])
 
 PROCESS_TASK = "app.modules.images.tasks.process_image"
 HIT_CACHE_CONTROL = "public, max-age=604800, stale-while-revalidate=86400"
+VARY = {"Vary": "Accept"}
+
+
+def accepts_avif(accept: str | None) -> bool:
+    """True if the Accept header lists image/avif with a non-zero q-value."""
+    for part in (accept or "").lower().split(","):
+        media, *params = (x.strip() for x in part.split(";"))
+        if media == "image/avif":
+            return not any(p.replace(" ", "") in ("q=0", "q=0.0", "q=0.00", "q=0.000") for p in params)
+    return False
 
 
 @cache
@@ -44,18 +58,21 @@ def _fallback_webp() -> bytes:
 
 def _fallback() -> Response:
     return Response(
-        _fallback_webp(), media_type="image/webp", headers={"Cache-Control": "public, max-age=300"}
+        _fallback_webp(), media_type="image/webp", headers={"Cache-Control": "public, max-age=300", **VARY}
     )
 
 
-async def _enqueue_once(image_id: uuid.UUID, variant: str) -> None:
+async def _enqueue_once(image_id: uuid.UUID, variant: str, formats: list[str]) -> None:
     """Avoid flooding the queue when many visitors hit the same uncached image."""
     try:
-        if not await get_redis().set(f"images:queued:{image_id}:{variant}", "1", nx=True, ex=120):
+        key = f"images:queued:{image_id}:{variant}:{'+'.join(formats)}"
+        if not await get_redis().set(key, "1", nx=True, ex=120):
             return
     except Exception:  # noqa: S110 - Redis down: still try to enqueue
         pass
-    celery_app.send_task(PROCESS_TASK, args=[str(image_id)], kwargs={"variants": [variant]})
+    celery_app.send_task(
+        PROCESS_TASK, args=[str(image_id)], kwargs={"variants": [variant], "formats": formats}
+    )
 
 
 @router.get("/{image_id}/metadata", response_model=ImageMetadataOut)
@@ -91,27 +108,38 @@ async def serve_image(image_id: uuid.UUID, variant: str, request: Request, sessi
         else variant
     )
     storage = get_storage()
+    want_avif = settings.avif_enabled and accepts_avif(request.headers.get("accept"))
     if img.content_hash and chosen:
-        entry = await ImageCache(session, storage, settings).lookup(img.content_hash, chosen)
+        cache = ImageCache(session, storage, settings)
+        entry: ImageCacheEntry | None = None
+        fmt = "webp"
+        if want_avif:
+            entry, fmt = await cache.lookup(img.content_hash, chosen, "avif"), "avif"
+        if entry is None:
+            entry, fmt = await cache.lookup(img.content_hash, chosen), "webp"
+            if entry is not None and want_avif:
+                await _enqueue_once(img.id, chosen, ["avif"])  # serve WebP now, AVIF next time
         if entry is not None:
             await record_hit(True)
             await touch_image_access(session, img.id)
             etag = f'"{entry.key}"'
-            headers = {"Cache-Control": HIT_CACHE_CONTROL, "ETag": etag}
+            headers = {"Cache-Control": HIT_CACHE_CONTROL, "ETag": etag, **VARY}
             if request.headers.get("if-none-match") == etag:
                 return Response(status_code=304, headers=headers)
             path = storage.local_path(entry.key)
             if path is not None:
-                return FileResponse(path, media_type="image/webp", headers=headers)
+                return FileResponse(path, media_type=MEDIA_TYPES[fmt], headers=headers)
             data = await storage.get(entry.key)
             if data is not None:
-                return Response(data, media_type="image/webp", headers=headers)
+                return Response(data, media_type=MEDIA_TYPES[fmt], headers=headers)
 
     await record_hit(False)
-    await _enqueue_once(img.id, chosen or variant)
+    await _enqueue_once(img.id, chosen or variant, ["webp", "avif"] if want_avif else ["webp"])
     if img.quality_status != QualityStatus.INACCESSIBLE and img.provider_image_url:
         # Original from the provider while we build the optimized copy. Not cached by browsers.
         return RedirectResponse(
-            img.upgraded_url or img.provider_image_url, status_code=302, headers={"Cache-Control": "no-store"}
+            img.upgraded_url or img.provider_image_url,
+            status_code=302,
+            headers={"Cache-Control": "no-store", **VARY},
         )
     return _fallback()

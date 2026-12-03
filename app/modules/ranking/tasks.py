@@ -11,6 +11,7 @@ from app.modules.analytics.rollup import rollup_daily
 from app.modules.images.cache import ImageCache
 from app.modules.images.settings import load_image_settings
 from app.modules.images.storage.local_fs import get_storage
+from app.modules.ranking import ml
 from app.modules.ranking.engine import RankingEngine
 from app.modules.recommendations.jobs import compute_related
 from app.modules.system.health import check_disk
@@ -53,6 +54,20 @@ def recompute_rankings(category_path: str | None = None) -> dict[str, int]:
     total, changed = _run(_go)
     enqueue_search_index(changed)  # only products whose score moved
     return {"products": total, "changed": len(changed)}
+
+
+@celery_app.task(name=PREFIX + "train_ranking_model")  # type: ignore[untyped-decorator]
+def train_ranking_model() -> dict[str, Any]:
+    """Weekly retrain. Promoted automatically only if the admin turned auto_update on."""
+
+    async def _go(s: Any) -> tuple[str, bool]:
+        run = await ml.train(s)
+        return run.status, await ml.promote_if_auto(s, run)
+
+    status, promoted = _run(_go)
+    if promoted:
+        recompute_rankings.delay()
+    return {"status": status, "promoted": promoted}
 
 
 @celery_app.task(name=PREFIX + "compute_related")  # type: ignore[untyped-decorator]

@@ -41,6 +41,7 @@ class RenderedVariant:
     width: int
     height: int
     data: bytes
+    fmt: str = "webp"
 
 
 def _open_checked(data: bytes, s: ImageSettings) -> Image.Image:
@@ -164,10 +165,29 @@ def supported_variants(width: int, height: int, profiles: dict[str, int]) -> dic
     return out
 
 
-def render_variant(img: Image.Image, name: str, box: int, quality: int, has_alpha: bool) -> RenderedVariant:
-    """Resize to fit `box` (aspect preserved, never upscaled) and encode WebP without metadata."""
+OUTPUT_FORMATS = ("webp", "avif")
+MEDIA_TYPES = {"webp": "image/webp", "avif": "image/avif"}
+
+
+def render_variant(
+    img: Image.Image, name: str, box: int, quality: int, has_alpha: bool, fmt: str = "webp"
+) -> RenderedVariant:
+    """Resize to fit `box` (aspect preserved, never upscaled) and encode without metadata.
+
+    AVIF is ~20-30% smaller than WebP at the same visual quality but slower to encode, so it is
+    only produced on demand for browsers that ask for it (see media endpoint).
+    """
     out = img.convert("RGBA" if has_alpha else "RGB")
     out.thumbnail((box, box), Image.Resampling.LANCZOS)  # thumbnail() never enlarges
     buf = io.BytesIO()
-    out.save(buf, format="WEBP", quality=quality, method=4)  # no exif/icc passed -> stripped
-    return RenderedVariant(name=name, width=out.width, height=out.height, data=buf.getvalue())
+    if fmt == "avif":
+        out.save(buf, format="AVIF", quality=quality, speed=6)  # speed 6: good size/CPU trade-off
+    else:
+        out.save(buf, format="WEBP", quality=quality, method=4)  # no exif/icc passed -> stripped
+    return RenderedVariant(name=name, width=out.width, height=out.height, data=buf.getvalue(), fmt=fmt)
+
+
+def avif_supported() -> bool:
+    from PIL import features
+
+    return bool(features.check("avif"))

@@ -5,8 +5,15 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy import func, select
 
 from app.core.deps import SessionDep, require_permission
+from app.modules.ranking import ml
 from app.modules.ranking.models import ModelVersion
-from app.modules.ranking.schemas import RankingExplanation, RankingRuleIn, RankingRuleOut, RankingRuleUpdate
+from app.modules.ranking.schemas import (
+    RankingExplanation,
+    RankingMLConfigIn,
+    RankingRuleIn,
+    RankingRuleOut,
+    RankingRuleUpdate,
+)
 from app.modules.ranking.service import RankingRuleService
 from app.modules.recommendations.models import RecommendationResult
 from app.modules.tracking.models import ProductStats
@@ -97,3 +104,31 @@ async def recompute_recommendations(_: CanManage) -> dict[str, str]:
     """Refresh engagement stats, then related products (queued in that order)."""
     celery_app.send_task(TASKS + "refresh_product_stats")
     return {"task_id": celery_app.send_task(TASKS + "compute_related").id}
+
+
+@router.get("/ranking/ml")
+async def ml_status(_: CanRead, session: SessionDep) -> dict[str, Any]:
+    """Active blend (model + alpha) and recent training runs with their validation metrics."""
+    return {
+        "config": await ml.get_config(session),
+        "max_alpha": ml.MAX_ALPHA,
+        "features": list(ml.FEATURES),
+        "models": await ml.list_models(session),
+    }
+
+
+@router.post("/ranking/ml/train")
+async def ml_train(_: CanManage, session: SessionDep) -> dict[str, Any]:
+    """Train now (seconds even for large catalogs). Doesn't change ranking until activated."""
+    run = await ml.train(session)
+    await session.commit()
+    return (await ml.list_models(session, limit=1))[0] | {"id": run.id}
+
+
+@router.put("/ranking/ml")
+async def ml_configure(data: RankingMLConfigIn, _: CanManage, session: SessionDep) -> dict[str, Any]:
+    """Choose the model and its blend weight (alpha 0 = rules only). Rankings recompute after."""
+    cfg = await ml.set_config(session, data.model_id, data.alpha, data.auto_update)
+    await session.commit()
+    celery_app.send_task(TASKS + "recompute_rankings")
+    return cfg

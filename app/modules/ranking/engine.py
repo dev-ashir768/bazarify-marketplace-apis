@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.logging import get_logger
 from app.modules.catalog.models import Category, Product, ProductStatus
 from app.modules.ranking.factors import DEFAULT_WEIGHTS, FactorInputs, compute_factors, weighted_score
+from app.modules.ranking.ml import Blend, active_blend
 from app.modules.ranking.models import (
     DEFAULT_SCOPE,
     ModelVersion,
@@ -82,6 +83,7 @@ class RankingEngine:
     def __init__(self, session: AsyncSession) -> None:
         self.s = session
         self._rules: list[_Rule] | None = None
+        self._blend: Blend | bool | None = False  # False = not loaded yet
 
     async def _load_rules(self) -> list[_Rule]:
         if self._rules is None:
@@ -116,6 +118,9 @@ class RankingEngine:
         if not ids:
             return []
         rules = await self._load_rules()
+        if self._blend is False:
+            self._blend = await active_blend(self.s)
+        blend = self._blend if isinstance(self._blend, Blend) else None
         maxes = (
             await self.s.execute(
                 select(
@@ -157,6 +162,14 @@ class RankingEngine:
             rule = self._rule_for(rules, r["category_path"])
             factors = compute_factors(inputs)
             score, contributions = weighted_score(factors, rule.weights)
+            if blend is not None:  # learned signal blended in (rules keep >= 50% of the weight)
+                p = blend.model.predict(factors)
+                ml_score = blend.model.score(p)
+                keep = 1 - blend.alpha
+                contributions = {k: round(v * keep, 4) for k, v in contributions.items()}
+                contributions["ml_model"] = round(blend.alpha * ml_score, 4)
+                factors = {**factors, "ml_conversion": round(p, 5), "ml_score": ml_score}
+                score = round(keep * score + blend.alpha * ml_score, 4)
             pid = r["id"]
             rows.append(
                 {
@@ -199,11 +212,18 @@ class RankingEngine:
         run = ModelVersion(
             kind="ranking",
             version=ALGORITHM_VERSION,
-            params={"category_path": category_path},
+            params={"category_path": category_path, "ml_model": None},
             status="running",
         )
         self.s.add(run)
         await self.s.flush()
+        self._blend = await active_blend(self.s)
+        if isinstance(self._blend, Blend):
+            run.params = {
+                **run.params,
+                "ml_model": str(self._blend.model.id),
+                "ml_alpha": self._blend.alpha,
+            }
         changed: list[uuid.UUID] = []
         total = 0
         last: uuid.UUID | None = None

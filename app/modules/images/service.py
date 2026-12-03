@@ -72,11 +72,13 @@ class ImagePipeline:
         *,
         revalidate: bool = False,
         force: bool = False,
+        formats: Sequence[str] = ("webp",),
     ) -> ProductImage | None:
         img = await self.s.get(ProductImage, image_id)
         if img is None:
             return None
         wanted = [v for v in (variants or self.settings.eager_variants) if v in self.settings.profiles]
+        fmts = [f for f in formats if f == "webp" or (f == "avif" and self.settings.avif_enabled)] or ["webp"]
 
         # Already have everything? Then don't download or process again (SRS 8.6).
         if (
@@ -86,7 +88,7 @@ class ImagePipeline:
             and img.processing_status == ProcessingStatus.DONE
         ):
             todo = [v for v in wanted if v in img.available_variants]
-            if all([await self.cache.lookup(img.content_hash, v) for v in todo]):
+            if all([await self.cache.lookup(img.content_hash, v, f) for v in todo for f in fmts]):
                 return img
 
         provider = await self.s.get(Provider, img.provider_id) if img.provider_id else None
@@ -139,16 +141,17 @@ class ImagePipeline:
             else compute_supported(info.width, info.height, self.settings.profiles)
         )
 
-        for name in [v for v in wanted if v in img.available_variants]:
-            if await self.cache.lookup(info.content_hash, name):
+        for name, fmt in [(v, f) for v in wanted if v in img.available_variants for f in fmts]:
+            if await self.cache.lookup(info.content_hash, name, fmt):
                 continue  # identical content already cached (e.g. same photo on another product)
             rendered = await asyncio.to_thread(
                 render_variant,
                 decoded,
                 name,
                 self.settings.profiles[name],
-                self.settings.webp_quality,
+                self.settings.avif_quality if fmt == "avif" else self.settings.webp_quality,
                 info.has_alpha,
+                fmt,
             )
             await self.cache.store(info.content_hash, rendered)
 

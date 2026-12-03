@@ -1,5 +1,6 @@
 """Phase 4: product images -> secure fetch -> WebP variants -> VPS cache -> delivery + admin."""
 
+import io
 import uuid
 from datetime import timedelta
 from pathlib import Path
@@ -163,7 +164,10 @@ async def test_media_delivery_hit_miss_and_etag(
     # zoom > source: falls back to largest supported (large) -> not cached yet -> provider redirect + job.
     miss = await client.get(f"{API}/media/{img.id}/zoom", follow_redirects=False)
     assert miss.status_code == 302 and miss.headers["location"].startswith("https://picsum.photos/")
-    assert any(n.endswith("process_image") and kw == {"variants": ["large"]} for n, _, kw in env["sent"])
+    assert any(
+        n.endswith("process_image") and kw == {"variants": ["large"], "formats": ["webp"]}
+        for n, _, kw in env["sent"]
+    )
 
     meta = (await client.get(f"{API}/media/{img.id}/metadata")).json()
     assert meta["width"] == 800 and "zoom" not in meta["variants"]
@@ -275,3 +279,49 @@ async def test_settings_change_creates_new_cache_keys(sessionmaker: Any, env: di
         async with sessionmaker() as s:
             await update_image_settings(s, ImageSettingsUpdate(webp_quality=85))
             await s.commit()
+
+
+AVIF_ACCEPT = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+
+
+def test_accepts_avif() -> None:
+    from app.api.v1.public.media import accepts_avif
+
+    assert accepts_avif(AVIF_ACCEPT)
+    assert accepts_avif("image/webp, image/avif;q=0.9")
+    assert not accepts_avif("image/webp,*/*")
+    assert not accepts_avif("image/avif;q=0, image/webp")
+    assert not accepts_avif(None)
+
+
+async def test_avif_negotiated_on_demand(sessionmaker: Any, env: dict[str, Any], client: AsyncClient) -> None:
+    from PIL import Image
+
+    pid = await _product_with_images(sessionmaker, 700_009)
+    img = await _process(sessionmaker, env, pid)  # eager: WebP only
+
+    plain = await client.get(f"{API}/media/{img.id}/medium", headers={"Accept": "image/webp,*/*"})
+    assert plain.headers["content-type"] == "image/webp" and plain.headers["vary"].startswith("Accept")
+    assert not any(kw.get("formats") == ["avif"] for n, _, kw in env["sent"] if n.endswith("process_image"))
+
+    # AVIF-capable browser, not built yet: WebP now + AVIF job queued.
+    first = await client.get(f"{API}/media/{img.id}/medium", headers={"Accept": AVIF_ACCEPT})
+    assert first.headers["content-type"] == "image/webp"
+    assert any(kw == {"variants": ["medium"], "formats": ["avif"]} for n, _, kw in env["sent"])
+
+    await _process(sessionmaker, env, pid, variants=["medium"], formats=["avif"])
+    assert env["cdn"].calls == 2  # AVIF built from the source (WebP isn't re-encoded)
+    avif = await client.get(f"{API}/media/{img.id}/medium", headers={"Accept": AVIF_ACCEPT})
+    assert avif.status_code == 200 and avif.headers["content-type"] == "image/avif"
+    assert avif.headers["vary"].startswith("Accept") and avif.headers["etag"] != plain.headers["etag"]
+    decoded = Image.open(io.BytesIO(avif.content))
+    assert decoded.format == "AVIF" and max(decoded.size) == 500
+    assert len(avif.content) < len(plain.content)  # the point of AVIF
+
+    # Same content again for a WebP-only client; and AVIF can be switched off by the admin.
+    assert (await client.get(f"{API}/media/{img.id}/medium")).headers["content-type"] == "image/webp"
+    async with sessionmaker() as s:
+        await update_image_settings(s, ImageSettingsUpdate(avif_enabled=False))
+        await s.commit()
+    off = await client.get(f"{API}/media/{img.id}/medium", headers={"Accept": AVIF_ACCEPT})
+    assert off.headers["content-type"] == "image/webp"

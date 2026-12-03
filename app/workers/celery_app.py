@@ -57,6 +57,8 @@ celery_app.conf.update(
             "task": "app.modules.catalog.tasks.normalize_pending",
             "schedule": 600.0,
         },
+        # Email outbox (also kicked right after commits).
+        "email-outbox": {"task": "app.modules.notifications.tasks.send_pending", "schedule": 20.0},
         # Vendor order statuses (and re-dispatch of lost submissions).
         "vendor-order-sync": {"task": "app.modules.orders.tasks.sync_vendor_orders", "schedule": 300.0},
         # Engagement aggregates (popularity, trending) from tracked events.
@@ -74,6 +76,11 @@ celery_app.conf.update(
         "analytics-rollup": {"task": "app.modules.ranking.tasks.rollup_daily", "schedule": 3600.0},
         # Full ranking recompute (stats, freshness, price position change continuously).
         "ranking-recompute": {"task": "app.modules.ranking.tasks.recompute_rankings", "schedule": 3600.0},
+        # Retrain the learned ranking signal (only used if an admin activated it).
+        "ranking-ml-train": {
+            "task": "app.modules.ranking.tasks.train_ranking_model",
+            "schedule": 7 * 24 * 3600.0,
+        },
         # "Also viewed" co-occurrence recommendations.
         "related-recommendations": {
             "task": "app.modules.ranking.tasks.compute_related",
@@ -106,5 +113,6 @@ celery_app.autodiscover_tasks(
         "app.modules.search",
         "app.modules.ranking",
         "app.modules.orders",
+        "app.modules.notifications",
     ]
 )

@@ -62,3 +62,9 @@ class RankingExplanation(BaseModel):
     contributions: dict[str, float]  # share of the final score per factor
     computed_at: datetime
     history: list[RankingHistoryPoint]
+
+
+class RankingMLConfigIn(BaseModel):
+    model_id: uuid.UUID | None = None
+    alpha: float = Field(default=0.0, ge=0, le=0.5)  # share of the score from the learned model
+    auto_update: bool = False  # weekly retrain replaces the model if it passes validation

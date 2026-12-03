@@ -1,0 +1,11 @@
+<table width="100%" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:14px">
+{% for part in parts %}
+<tr><td colspan="2" style="padding-top:14px;font-weight:bold">{{ part.vendor_name }}{% if part.tracking_number %} &middot; tracking {{ part.tracking_number }}{% endif %}</td></tr>
+{% for item in part["items"] %}
+<tr><td style="border-bottom:1px solid #f0f1f3">{{ item.quantity }} &times; {{ item.title }}{% for k, v in item.options.items() %} ({{ k }}: {{ v }}){% endfor %}</td>
+<td align="right" style="border-bottom:1px solid #f0f1f3">{{ item.line_total | money }}</td></tr>
+{% endfor %}
+<tr><td>Delivery</td><td align="right">{{ part.delivery_fee | money }}</td></tr>
+{% endfor %}
+<tr><td style="padding-top:12px;font-weight:bold">Total (cash on delivery)</td><td align="right" style="padding-top:12px;font-weight:bold">{{ grand_total | money }}</td></tr>
+</table>
