@@ -20,6 +20,7 @@ from typing import Any, ClassVar
 from pydantic import BaseModel
 
 from app.modules.providers.normalized import NormalizedProduct
+from app.modules.providers.order_contract import VendorOrderRequest, VendorOrderResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +71,28 @@ class ProviderAdapter(ABC):
         Raise ValueError (or pydantic.ValidationError) for payloads that cannot be mapped;
         the normalizer logs and skips them.
         """
+
+    # --- Orders (optional: only vendors whose API accepts orders) -------------------------------
+    #: True when the adapter implements place_order / lookup_order / get_order.
+    supports_orders: ClassVar[bool] = False
+    #: True when the vendor API can cancel an order.
+    supports_cancel: ClassVar[bool] = False
+
+    async def place_order(self, request: VendorOrderRequest) -> VendorOrderResult:
+        """Create the order at the vendor. Raise VendorOrderError on failure."""
+        raise NotImplementedError
+
+    async def lookup_order(self, reference: str) -> VendorOrderResult | None:
+        """Find an order we may already have placed (by our reference). Used before retrying a
+        submission whose outcome is unknown (e.g. timeout), so a retry never duplicates it."""
+        raise NotImplementedError
+
+    async def get_order(self, external_order_id: str) -> VendorOrderResult:
+        """Current status at the vendor (polled periodically)."""
+        raise NotImplementedError
+
+    async def cancel_order(self, external_order_id: str) -> VendorOrderResult:
+        raise NotImplementedError
 
     async def aclose(self) -> None:  # noqa: B027 - optional hook
         """Release resources (HTTP clients, ...)."""

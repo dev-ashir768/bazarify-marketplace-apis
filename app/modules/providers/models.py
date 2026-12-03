@@ -10,6 +10,7 @@
 import enum
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -21,6 +22,7 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -63,6 +65,8 @@ class Provider(TimestampMixin, Base):
     adapter_key: Mapped[str] = mapped_column(String(50))  # key in the adapter registry
     base_url: Mapped[str | None] = mapped_column(String(500))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # COD delivery fee charged once per order for this vendor's part (each vendor ships separately).
+    delivery_fee: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), server_default="0")
 
     # Schedule
     sync_interval_minutes: Mapped[int] = mapped_column(Integer, default=60)

@@ -63,11 +63,23 @@ def get_review_storage() -> ImageStorage:
 
 
 async def verify_purchase(session: AsyncSession, user_id: uuid.UUID, product_id: uuid.UUID) -> bool:
-    """Hook for the commerce phase: True when the user has a delivered order for the product.
+    """True when this user has a delivered order containing the product (guest orders can't be
+    linked to a reviewer, so only logged-in purchases count)."""
+    from app.modules.orders.models import Order, OrderItem, VendorOrder
+    from app.modules.providers.order_contract import VendorOrderState
 
-    No orders exist yet (checkout model undecided, SRS 16), so nothing is verified.
-    """
-    return False
+    found = await session.scalar(
+        select(OrderItem.id)
+        .join(VendorOrder, VendorOrder.id == OrderItem.vendor_order_id)
+        .join(Order, Order.id == VendorOrder.order_id)
+        .where(
+            Order.user_id == user_id,
+            OrderItem.product_id == product_id,
+            VendorOrder.state == VendorOrderState.DELIVERED,
+        )
+        .limit(1)
+    )
+    return found is not None
 
 
 def review_image_url(image_id: uuid.UUID) -> str:

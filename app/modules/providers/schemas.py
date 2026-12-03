@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -17,6 +18,7 @@ class ProviderCreate(BaseModel):
     sync_interval_minutes: int = Field(default=60, ge=5)
     full_sync_interval_hours: int = Field(default=24, ge=1)
     allowed_image_domains: list[str] = Field(default_factory=list)
+    delivery_fee: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
 
     @field_validator("adapter_key")
     @classmethod
@@ -33,6 +35,7 @@ class ProviderUpdate(BaseModel):
     sync_interval_minutes: int | None = Field(default=None, ge=5)
     full_sync_interval_hours: int | None = Field(default=None, ge=1)
     allowed_image_domains: list[str] | None = None
+    delivery_fee: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
 
 
 class ProviderOut(BaseModel):
@@ -47,6 +50,8 @@ class ProviderOut(BaseModel):
     sync_interval_minutes: int
     full_sync_interval_hours: int
     allowed_image_domains: list[str]
+    delivery_fee: Decimal
+    supports_orders: bool = False
     last_full_sync_at: datetime | None
     last_incremental_sync_at: datetime | None
     has_credentials: bool = False

@@ -35,6 +35,7 @@ celery_app.conf.update(
     task_routes={
         "app.modules.providers.*": {"queue": "sync"},
         "app.modules.catalog.*": {"queue": "sync"},
+        "app.modules.orders.*": {"queue": "sync"},
         "app.modules.pricing.*": {"queue": "sync"},
         "app.modules.images.*": {"queue": "images"},
         "app.modules.search.*": {"queue": "search"},
@@ -56,6 +57,8 @@ celery_app.conf.update(
             "task": "app.modules.catalog.tasks.normalize_pending",
             "schedule": 600.0,
         },
+        # Vendor order statuses (and re-dispatch of lost submissions).
+        "vendor-order-sync": {"task": "app.modules.orders.tasks.sync_vendor_orders", "schedule": 300.0},
         # Engagement aggregates (popularity, trending) from tracked events.
         "product-stats": {"task": "app.modules.ranking.tasks.refresh_product_stats", "schedule": 900.0},
         # Disk usage thresholds (frees image cache when critical).
@@ -98,5 +101,6 @@ celery_app.autodiscover_tasks(
         "app.modules.images",
         "app.modules.search",
         "app.modules.ranking",
+        "app.modules.orders",
     ]
 )

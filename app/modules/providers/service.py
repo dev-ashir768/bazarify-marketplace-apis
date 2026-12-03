@@ -31,7 +31,12 @@ class ProviderService:
     async def _out(self, providers: Sequence[Provider]) -> list[ProviderOut]:
         with_cfg = await self.repo.provider_ids_with_config([p.id for p in providers])
         return [
-            ProviderOut.model_validate(p).model_copy(update={"has_credentials": p.id in with_cfg})
+            ProviderOut.model_validate(p).model_copy(
+                update={
+                    "has_credentials": p.id in with_cfg,
+                    "supports_orders": get_adapter_class(p.adapter_key).supports_orders,
+                }
+            )
             for p in providers
         ]
 

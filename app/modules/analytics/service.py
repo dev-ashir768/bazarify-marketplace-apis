@@ -45,7 +45,11 @@ class AnalyticsService:
               (SELECT count(DISTINCT coalesce(user_id::text, session_id)) FROM product_events
                  WHERE created_at > now() - interval '24 hours')                  AS visitors_24h,
               (SELECT count(*) FROM search_events WHERE created_at > now() - interval '24 hours')
-                                                                                  AS searches_24h
+                                                                                  AS searches_24h,
+              (SELECT count(*) FROM orders WHERE created_at > now() - interval '24 hours') AS orders_24h,
+              (SELECT coalesce(sum(grand_total), 0) FROM orders
+                 WHERE created_at > now() - interval '24 hours' AND status <> 'cancelled') AS order_value_24h,
+              (SELECT count(*) FROM orders WHERE status = 'action_required')     AS orders_needing_action
             """
         )
         return row

@@ -6,16 +6,25 @@ Two mock providers with the same `catalog_seed` describe the *same* real-world p
 (same barcodes/brands), which lets you exercise duplicate detection across providers.
 """
 
+import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, Field
+from redis.asyncio import Redis
 
+from app.core.config import get_settings
 from app.modules.providers.adapters.base import ProductPage, ProviderAdapter, RawProduct
 from app.modules.providers.adapters.registry import register_adapter
 from app.modules.providers.normalized import NormalizedProduct, NormalizedVariant
+from app.modules.providers.order_contract import (
+    VendorOrderError,
+    VendorOrderRequest,
+    VendorOrderResult,
+    VendorOrderState,
+)
 
 BRANDS = ["Audionic", "Dany", "Ronin", "Faster", "Zero"]
 CATEGORIES = [["Electronics", "Audio"], ["Electronics", "Accessories"], ["Fashion", "Watches"]]
@@ -34,13 +43,95 @@ class MockConfig(BaseModel):
     sku_prefix: str = "GAD"
     # Price multiplier so two providers can offer the same product at different prices.
     price_factor: float = Field(default=1.0, gt=0)
+    # Orders: "accept" | "fail_transient" (timeouts, retried) | "fail_permanent" (rejected)
+    order_mode: str = Field(default="accept", pattern="^(accept|fail_transient|fail_permanent)$")
+    # Each status poll moves an order one step: submitted -> confirmed -> shipped -> delivered.
+    auto_progress: bool = True
+
+
+_PROGRESS = [
+    VendorOrderState.SUBMITTED,
+    VendorOrderState.CONFIRMED,
+    VendorOrderState.SHIPPED,
+    VendorOrderState.DELIVERED,
+]
 
 
 @register_adapter("mock")
 class MockAdapter(ProviderAdapter):
     config_model = MockConfig
     supports_incremental = True
+    supports_orders = True
+    supports_cancel = True
     config: MockConfig
+
+    # --- Orders: kept in Redis so they survive across worker tasks --------------------------------
+    def __init__(self, ctx: Any) -> None:
+        super().__init__(ctx)
+        self._redis: Redis | None = None
+
+    @property
+    def _r(self) -> Redis:
+        if self._redis is None:  # one client per adapter instance (each Celery task has its own loop)
+            self._redis = Redis.from_url(str(get_settings().redis_url), decode_responses=True)
+        return self._redis
+
+    def _key(self) -> str:
+        return f"mock-vendor:{self.config.id_prefix}:orders"
+
+    async def place_order(self, request: VendorOrderRequest) -> VendorOrderResult:
+        if self.config.order_mode == "fail_transient":
+            raise VendorOrderError("vendor API timeout (simulated)", retryable=True)
+        if self.config.order_mode == "fail_permanent":
+            raise VendorOrderError("item no longer available at vendor (simulated)", retryable=False)
+        existing = await self.lookup_order(request.reference)
+        if existing:  # vendor-side idempotency on our reference
+            return existing
+        external_id = f"{self.config.id_prefix}-ORD-{request.reference}"
+        record = {
+            "external_id": external_id,
+            "state": VendorOrderState.SUBMITTED.value,
+            "lines": len(request.lines),
+        }
+        await self._r.hset(self._key(), request.reference, json.dumps(record))
+        await self._r.hset(self._key(), external_id, request.reference)
+        return VendorOrderResult(external_order_id=external_id, raw=record)
+
+    async def lookup_order(self, reference: str) -> VendorOrderResult | None:
+        raw = await self._r.hget(self._key(), reference)
+        if not raw:
+            return None
+        rec = json.loads(raw)
+        return VendorOrderResult(
+            external_order_id=rec["external_id"], state=VendorOrderState(rec["state"]), raw=rec
+        )
+
+    async def _update(self, external_order_id: str, state: VendorOrderState) -> VendorOrderResult:
+        reference = await self._r.hget(self._key(), external_order_id)
+        if not reference:
+            raise VendorOrderError(f"unknown order {external_order_id}", retryable=False)
+        rec = json.loads(await self._r.hget(self._key(), reference) or "{}")
+        rec["state"] = state.value
+        if state == VendorOrderState.SHIPPED:
+            rec["tracking"] = f"TRK{str(reference)[-6:]}"
+        await self._r.hset(self._key(), reference, json.dumps(rec))
+        return VendorOrderResult(external_order_id, state=state, tracking_number=rec.get("tracking"), raw=rec)
+
+    async def get_order(self, external_order_id: str) -> VendorOrderResult:
+        reference = await self._r.hget(self._key(), external_order_id)
+        if not reference:
+            raise VendorOrderError(f"unknown order {external_order_id}", retryable=False)
+        state = VendorOrderState(json.loads(await self._r.hget(self._key(), reference) or "{}")["state"])
+        if self.config.auto_progress and state in _PROGRESS[:-1]:
+            state = _PROGRESS[_PROGRESS.index(state) + 1]
+        return await self._update(external_order_id, state)
+
+    async def cancel_order(self, external_order_id: str) -> VendorOrderResult:
+        return await self._update(external_order_id, VendorOrderState.CANCELLED)
+
+    async def aclose(self) -> None:
+        if self._redis is not None:
+            await self._redis.aclose()
 
     def _payload(self, i: int) -> dict[str, Any]:
         cfg = self.config

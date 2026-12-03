@@ -182,6 +182,35 @@ Admin: /admin/ranking-rules, /admin/products/{id}/ranking (explain), /admin/rank
 - Related ("also viewed"): same visitor + same day co-occurrence, cosine-scored, every 6h;
   sessions touching > 50 products/day are ignored. Each run is recorded in `model_versions`.
 
+## Checkout & orders (cash on delivery)
+
+```
+POST /checkout/quote                 cart -> per-vendor groups, vendor delivery fees, totals, problems
+POST /checkout/orders                guest or logged-in; header Idempotency-Key (one per checkout)
+GET  /orders/track?number=&token=    guest tracking link (token returned once at checkout)
+GET  /orders/track?number=&phone=    or order number + phone
+GET  /users/orders[/{number}]        logged-in history
+Admin: /admin/orders, /admin/orders/{id}, /admin/vendor-orders/{id}/retry|state|cancel
+```
+
+- Vendors = providers. Each vendor's part of an order is a **vendor order** with that vendor's
+  delivery fee (`delivery_fee` on the provider) and its own COD amount; it is sent to the vendor's
+  order API right away (no confirmation step) by the sync worker.
+- Offer choice: cheapest active, in-stock offer from a vendor whose adapter can take orders
+  (`supports_orders`). Offers are row-locked while ordering (no overselling) and stock is reserved
+  locally until the next vendor sync.
+- Safety: `Idempotency-Key` makes retried/double-clicked checkouts return the same order;
+  `expected_total` refuses the order with a fresh quote if prices changed (409 `quote_changed`).
+- Submission retries with backoff (30 s ... 30 min, 5 attempts); before each retry the vendor is
+  asked whether it already has our reference, so a timeout never creates a duplicate order.
+  Permanent rejections or exhausted retries -> `failed` + order `action_required` (admin retries).
+- Vendor statuses are polled every 5 min (submitted -> confirmed -> shipped -> delivered);
+  delivered = COD collected. Admins can set states manually for vendors without a status API.
+- Purchases feed ranking (sales) and make reviews `verified_purchase` (logged-in buyers).
+- Rate limits: 10 orders/h per IP, 5/h per phone; tracking 30/15 min per IP.
+- **Each real vendor adapter implements** `place_order`, `lookup_order`, `get_order`
+  (and optionally `cancel_order`) from `providers/order_contract.py` once its API docs are in.
+
 ## Administration & analytics
 
 ```
@@ -314,4 +343,5 @@ Locally: `uv run pre-commit install` runs ruff and mypy on every commit.
 - [x] Phase 6: reviews & ratings (moderation, votes, reports, photos, confidence-adjusted rating, authorized imports)
 - [x] Phase 7: behavior tracking, wishlist, engagement stats, rule-based ranking (explainable, per-category), recommendations
 - [x] Phase 8: analytics dashboards, daily rollups, audit log, RBAC/user admin, brand merge, readiness checks
-- [ ] Phase 9: commerce (checkout model pending business decision), payments, ML ranking/recommendations
+- [x] Phase 9 (commerce): cash-on-delivery checkout, per-vendor orders via vendor APIs, tracking, admin
+- [ ] Future: online payments, ML ranking/recommendations, notifications (SMS/email)

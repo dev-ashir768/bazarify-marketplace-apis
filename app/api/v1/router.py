@@ -5,12 +5,23 @@ from app.api.v1.admin import analytics as admin_analytics
 from app.api.v1.admin import backups as admin_backups
 from app.api.v1.admin import catalog as admin_catalog
 from app.api.v1.admin import images as admin_images
+from app.api.v1.admin import orders as admin_orders
 from app.api.v1.admin import providers as admin_providers
 from app.api.v1.admin import ranking as admin_ranking
 from app.api.v1.admin import reviews as admin_reviews
 from app.api.v1.admin import search as admin_search
 from app.api.v1.admin import system as admin_system
-from app.api.v1.public import auth, media, products, recommendations, reviews, search, tracking, users
+from app.api.v1.public import (
+    auth,
+    media,
+    orders,
+    products,
+    recommendations,
+    reviews,
+    search,
+    tracking,
+    users,
+)
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
@@ -21,6 +32,7 @@ api_router.include_router(media.router)
 api_router.include_router(reviews.router)
 api_router.include_router(tracking.router)
 api_router.include_router(recommendations.router)
+api_router.include_router(orders.router)
 api_router.include_router(admin_providers.router)
 api_router.include_router(admin_catalog.router)
 api_router.include_router(admin_images.router)
@@ -32,3 +44,4 @@ api_router.include_router(admin_access.router)
 api_router.include_router(admin_system.router)
 api_router.include_router(admin_backups.admin_router)
 api_router.include_router(admin_backups.public_router)
+api_router.include_router(admin_orders.router)
