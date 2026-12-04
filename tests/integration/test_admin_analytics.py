@@ -230,3 +230,15 @@ async def test_brand_merge_and_category_rename(
 async def test_readiness_reports_dependencies(client: AsyncClient) -> None:
     r = (await client.get("/ready")).json()
     assert r == {"status": "ok", "database": "up", "redis": "up", "search": "up"}
+
+
+async def test_orders_analytics(client: AsyncClient, admin_headers: dict[str, str]) -> None:
+    r = await client.get(f"{API}/admin/analytics/orders", headers=admin_headers, params={"days": 7})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["days"] == 7 and len(data["series"]) == 7
+    assert {"day", "orders", "order_value", "delivered", "cancelled"} <= set(data["series"][0])
+    assert data["orders"] == sum(d["orders"] for d in data["series"])
+    assert (
+        await client.get(f"{API}/admin/analytics/orders", params={"days": 0}, headers=admin_headers)
+    ).status_code == 422

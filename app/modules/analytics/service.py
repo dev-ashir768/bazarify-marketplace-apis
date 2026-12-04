@@ -286,6 +286,44 @@ class AnalyticsService:
             "cache": await ImageCache(self.s, get_storage(), await load_image_settings(self.s)).stats(),
         }
 
+    async def orders(self, days: int) -> dict[str, Any]:
+        """Daily orders + value (PKR, timezone Asia/Karachi) and the status mix for the period."""
+        series = await self._q(
+            """
+            SELECT g.day::date AS day,
+                   count(o.id) AS orders,
+                   coalesce(sum(o.grand_total) FILTER (WHERE o.status <> 'cancelled'), 0) AS order_value,
+                   count(o.id) FILTER (WHERE o.status = 'delivered') AS delivered,
+                   count(o.id) FILTER (WHERE o.status = 'cancelled') AS cancelled
+            FROM generate_series(
+                (now() AT TIME ZONE 'Asia/Karachi')::date - (CAST(:days AS integer) - 1),
+                (now() AT TIME ZONE 'Asia/Karachi')::date, interval '1 day'
+            ) g(day)
+            LEFT JOIN orders o ON (o.created_at AT TIME ZONE 'Asia/Karachi')::date = g.day::date
+            GROUP BY g.day ORDER BY g.day
+            """,
+            days=days,
+        )
+        statuses = await self._q(
+            """
+            SELECT status, count(*) AS orders, coalesce(sum(grand_total), 0) AS value
+            FROM orders
+            WHERE created_at >= (now() AT TIME ZONE 'Asia/Karachi')::date - (CAST(:days AS integer) - 1)
+            GROUP BY status ORDER BY count(*) DESC
+            """,
+            days=days,
+        )
+        total_orders = sum(int(d["orders"]) for d in series)
+        total_value = sum(float(d["order_value"]) for d in series)
+        return {
+            "days": days,
+            "orders": total_orders,
+            "order_value": round(total_value, 2),
+            "average_order_value": round(total_value / total_orders, 2) if total_orders else 0,
+            "series": series,
+            "by_status": statuses,
+        }
+
     async def engagement(self, days: int) -> list[dict[str, Any]]:
         return await self._q(
             """

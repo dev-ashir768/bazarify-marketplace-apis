@@ -20,6 +20,12 @@ async def overview(_: CanRead, session: SessionDep) -> dict[str, Any]:
     return await AnalyticsService(session).overview()
 
 
+@router.get("/orders")
+async def orders(_: CanRead, session: SessionDep, days: Days = 30) -> dict[str, Any]:
+    """Orders per day (Pakistan time), order value and status mix for the last `days` days."""
+    return await AnalyticsService(session).orders(days)
+
+
 @router.get("/sync")
 async def sync(_: CanRead, session: SessionDep, days: Days = 7) -> list[dict[str, Any]]:
     return await AnalyticsService(session).sync(days)
