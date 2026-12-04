@@ -200,6 +200,11 @@ async def test_admin_locked_fields_survive_sync(
     )
     assert hidden.json()["status"] == "hidden"
     assert (await client.get(f"{API}/products/{product.id}")).status_code == 404
+    admin_view = await client.get(f"{API}/admin/products/{product.id}", headers=admin_headers)
+    assert admin_view.status_code == 200  # admins still see hidden products
+    d = admin_view.json()
+    assert d["status"] == "hidden" and d["locked_fields"] == ["title"] and d["offers"] and d["variants"]
+    assert (await client.get(f"{API}/admin/products/{product.id}")).status_code == 401
 
 
 async def test_public_catalog_api(sessionmaker: Any, client: AsyncClient) -> None:

@@ -18,6 +18,7 @@ from app.modules.catalog.models import (
 )
 from app.modules.catalog.repository import CatalogRepository, ProductSort
 from app.modules.catalog.schemas import (
+    AdminProductDetail,
     AdminProductItem,
     BrandOut,
     CategoryOut,
@@ -197,6 +198,19 @@ class CatalogService:
         return await self._offers(p.id, active_only=True)
 
     # Admin -------------------------------------------------------------------
+    async def get_admin(self, product_id: uuid.UUID) -> AdminProductDetail:
+        p = await self.repo.get_product(product_id)
+        if not p:
+            raise NotFoundError("Product not found")
+        detail = await self._list_item(p, AdminProductDetail)
+        return detail.model_copy(
+            update={
+                "variants": [VariantOut.model_validate(v) for v in p.variants],
+                "images": await self._images(p),
+                "offers": await self._offers(p.id, active_only=False),
+            }
+        )
+
     async def list_admin(
         self,
         *,

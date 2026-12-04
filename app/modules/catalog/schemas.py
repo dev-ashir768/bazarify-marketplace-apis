@@ -112,6 +112,17 @@ class AdminProductItem(ProductListItem):
     updated_at: datetime
 
 
+class AdminProductDetail(ProductDetail):
+    """Any status (hidden/inactive too), every offer (active or not) and the admin fields."""
+
+    status: ProductStatus
+    locked_fields: list[str]
+    content_provider_id: uuid.UUID | None
+    merged_into_id: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+
+
 class ProductAdminUpdate(BaseModel):
     """Every content field set here becomes locked: provider sync will no longer overwrite it."""
 

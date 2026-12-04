@@ -10,6 +10,7 @@ from app.core.exceptions import AppError, NotFoundError
 from app.modules.catalog.models import Brand, Category, MatchStatus, Product, ProductStatus
 from app.modules.catalog.repository import CatalogRepository
 from app.modules.catalog.schemas import (
+    AdminProductDetail,
     AdminProductItem,
     BrandOut,
     CategoryOut,
@@ -53,6 +54,11 @@ async def list_products(
     return await _svc(session).list_admin(
         status=status, q=q, provider_id=provider_id, limit=limit, offset=offset
     )
+
+
+@router.get("/products/{product_id}", response_model=AdminProductDetail)
+async def get_product(product_id: uuid.UUID, _: CanRead, session: SessionDep) -> AdminProductDetail:
+    return await _svc(session).get_admin(product_id)
 
 
 @router.patch("/products/{product_id}", response_model=AdminProductItem)
