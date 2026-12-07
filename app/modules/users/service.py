@@ -13,7 +13,7 @@ from app.core.exceptions import AuthenticationError, ConflictError
 from app.core.logging import get_logger
 from app.core.security import burn_password_check, create_token, decode_token, hash_password, verify_password
 from app.modules.notifications.service import queue_email
-from app.modules.users.models import PasswordResetToken, RefreshToken, User
+from app.modules.users.models import PasswordResetToken, RefreshToken, Role, User
 from app.modules.users.repository import UserRepository
 from app.modules.users.schemas import RegisterIn, TokenPair
 
@@ -21,6 +21,7 @@ log = get_logger(__name__)
 DEFAULT_ROLE = "customer"
 INVALID_REFRESH = "Invalid refresh token"
 RESET_TTL = timedelta(minutes=30)
+INVITE_TTL = timedelta(days=7)
 ROTATION_GRACE = timedelta(seconds=10)
 
 
@@ -95,6 +96,48 @@ class AuthService:
         user.password_hash = hash_password(new)
         await self.logout_all(user.id)
         return await self._issue(user, family_id=uuid.uuid4(), client=client)
+
+    async def send_staff_invite(self, user: User, inviter: User) -> None:
+        """Email a 7-day link to set the password (portal reset page). Older links stop working."""
+        await self.s.execute(
+            update(PasswordResetToken)
+            .where(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))
+            .values(used_at=func.now())
+        )
+        token = secrets.token_urlsafe(32)
+        self.s.add(
+            PasswordResetToken(
+                token_hash=_sha256(token), user_id=user.id, expires_at=datetime.now(UTC) + INVITE_TTL
+            )
+        )
+        queue_email(
+            self.s,
+            user.email,
+            "staff_invite",
+            {
+                "name": (user.full_name or "").split(" ")[0],
+                "inviter": inviter.full_name or inviter.email,
+                "roles": ", ".join(sorted(r.name for r in user.roles if r.name != "customer")) or "staff",
+                "setup_url": f"{get_settings().portal_url.rstrip('/')}/reset-password?token={token}",
+                "days": INVITE_TTL.days,
+            },
+            user_id=user.id,
+        )
+
+    async def create_staff(self, email: str, full_name: str | None, roles: list[Role], inviter: User) -> User:
+        """New portal user with no usable password; they set one from the invite email."""
+        if await self.repo.get_by_email(email):
+            raise ConflictError("This email already has an account: give it roles instead")
+        user = User(
+            email=email.lower(),
+            full_name=full_name,
+            password_hash=hash_password(secrets.token_urlsafe(32)),  # unknown to anyone
+            roles=roles,
+        )
+        self.s.add(user)
+        await self.s.flush()
+        await self.send_staff_invite(user, inviter)
+        return user
 
     async def request_password_reset(self, email: str) -> bool:
         """Queue a reset email if the account exists. Callers always answer the same way, so this

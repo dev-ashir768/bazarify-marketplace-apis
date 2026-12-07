@@ -28,7 +28,7 @@ class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    email: EmailStr
+    email: str  # output: stored value as-is (input models validate)
     full_name: str | None
     is_active: bool
     roles: list[str] = []

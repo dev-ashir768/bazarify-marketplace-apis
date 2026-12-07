@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block body %}
+<p>Hi{% if name %} {{ name }}{% endif %},</p>
+<p>{{ inviter }} added you to the {{ brand }} admin portal as <strong>{{ roles }}</strong>. Set your password to sign in (the link works for {{ days }} days):</p>
+{% with url=setup_url, label="Set your password" %}{% include "_button.html" %}{% endwith %}
+<p style="color:#6b7280;font-size:13px">If you weren't expecting this, you can ignore this email.</p>
+{% endblock %}

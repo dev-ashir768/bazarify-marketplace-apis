@@ -1,0 +1,8 @@
+Hi{% if name %} {{ name }}{% endif %},
+
+{{ inviter }} added you to the {{ brand }} admin portal as: {{ roles }}.
+Open this link within {{ days }} days to set your password and sign in:
+
+{{ setup_url }}
+
+If you weren't expecting this, you can ignore this email.

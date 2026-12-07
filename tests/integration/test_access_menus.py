@@ -192,3 +192,59 @@ async def test_menu_editor(client: AsyncClient, admin_headers: dict[str, str]) -
     assert f"g{sfx}" not in keys and f"g{sfx}.coupons" not in keys  # subtree removed
     await client.delete(f"{API}/admin/menus/{gc_id}", headers=h)
     assert (await client.get(f"{API}/admin/menus", headers=pm_h)).status_code == 403
+
+
+async def test_staff_invite_sets_password_and_signs_in(
+    client: AsyncClient, admin_headers: dict[str, str], sessionmaker: Any, sent_tasks: list[Any]
+) -> None:
+    import re
+
+    from sqlalchemy import select
+
+    from app.modules.notifications.models import Notification
+
+    _, pm = await _role(client, admin_headers, ["orders:read"])
+    email = f"staff-{uuid.uuid4().hex[:6]}@example.com"
+    r = await client.post(
+        f"{API}/admin/users",
+        headers=admin_headers,
+        json={"email": email, "full_name": "Sara PM", "roles": [pm]},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["roles"] == [pm]
+    assert any(n.endswith("send_pending") for n, *_ in sent_tasks)  # email kicked
+
+    async with sessionmaker() as s:
+        n = await s.scalar(select(Notification).where(Notification.to_address == email))
+    assert n is not None and n.template == "staff_invite" and "Sara" in (n.body_text or "")
+    token = re.search(r"reset-password\?token=([\w-]+)", n.body_text or "").group(1)  # type: ignore[union-attr]
+    assert "/reset-password?token=" in n.body_text and pm in n.body_text  # type: ignore[operator]
+
+    assert (
+        await client.post(
+            f"{API}/auth/reset-password", json={"token": token, "new_password": "staff-pass-123"}
+        )
+    ).status_code == 204
+    login = await client.post(f"{API}/auth/login", json={"email": email, "password": "staff-pass-123"})
+    me = await client.get(
+        f"{API}/admin/me", headers={"Authorization": f"Bearer {login.json()['access_token']}"}
+    )
+    assert me.status_code == 200 and me.json()["permissions"] == ["orders:read"]
+
+    dup = await client.post(f"{API}/admin/users", headers=admin_headers, json={"email": email, "roles": [pm]})
+    assert dup.status_code == 409
+    resend = await client.post(f"{API}/admin/users/{r.json()['id']}/invite", headers=admin_headers)
+    assert resend.status_code == 202
+
+    # A lead without roles:manage can't invite; one with it can't hand out more than it has.
+    _, viewer = await _role(client, admin_headers, ["users:manage"])
+    _, viewer_h = await _user(client, admin_headers, [viewer])
+    body = {"email": f"x-{uuid.uuid4().hex[:6]}@example.com", "roles": [pm]}
+    assert (await client.post(f"{API}/admin/users", headers=viewer_h, json=body)).status_code == 403
+    _, lead = await _role(client, admin_headers, ["users:manage", "roles:manage"])
+    _, lead_h = await _user(client, admin_headers, [lead])
+    assert (
+        await client.post(f"{API}/admin/users", headers=lead_h, json=body)
+    ).status_code == 403  # pm has orders:read
+    body["roles"] = ["super_admin"]
+    assert (await client.post(f"{API}/admin/users", headers=lead_h, json=body)).status_code == 403

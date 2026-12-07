@@ -19,7 +19,10 @@ from sqlalchemy import func, or_, select
 from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import AppError, ConflictError, NotFoundError, PermissionDeniedError
 from app.modules.audit.models import AuditLog
+from app.modules.notifications.tasks import kick as kick_email
 from app.modules.users.models import SUPER_ADMIN, SYSTEM_ROLES, Permission, Role, User
+from app.modules.users.repository import UserRepository
+from app.modules.users.service import AuthService
 
 router = APIRouter(prefix="/admin", tags=["admin: access & audit"])
 
@@ -60,11 +63,17 @@ class RoleUpdateIn(BaseModel):
 
 class AdminUserOut(BaseModel):
     id: uuid.UUID
-    email: EmailStr
+    email: str  # output: stored value as-is (input models validate)
     full_name: str | None
     is_active: bool
     roles: list[str]
     created_at: datetime
+
+
+class StaffInviteIn(BaseModel):
+    email: EmailStr
+    full_name: str | None = Field(default=None, max_length=200)
+    roles: list[str] = Field(min_length=1)
 
 
 class UserUpdateIn(BaseModel):
@@ -223,6 +232,44 @@ async def list_users(
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = await session.scalars(query.order_by(User.created_at.desc()).limit(limit).offset(offset))
     return Page(items=[_user_out(u) for u in rows], total=total, limit=limit, offset=offset)
+
+
+async def _assignable_roles(session: SessionDep, names: list[str], admin: User) -> list[Role]:
+    roles = list(await session.scalars(select(Role).where(Role.name.in_(set(names)))))
+    missing = set(names) - {r.name for r in roles}
+    if missing:
+        raise AppError(f"Unknown roles: {sorted(missing)}")
+    denied = sorted(r.name for r in roles if not _can_handle_role(admin, r))
+    if denied:
+        raise PermissionDeniedError(f"You can't assign these roles: {denied}")
+    return roles
+
+
+@router.post("/users", response_model=AdminUserOut, status_code=status.HTTP_201_CREATED)
+async def invite_staff(data: StaffInviteIn, admin: CanManageUsers, session: SessionDep) -> AdminUserOut:
+    """Create a portal user with roles; they get an email to set their password (7 days)."""
+    if not admin.has_permission("roles:manage"):
+        raise PermissionDeniedError("Missing permission: roles:manage")
+    roles = await _assignable_roles(session, data.roles, admin)
+    user = await AuthService(UserRepository(session)).create_staff(data.email, data.full_name, roles, admin)
+    out = _user_out(user)
+    await session.commit()
+    kick_email()
+    return out
+
+
+@router.post("/users/{user_id}/invite", status_code=status.HTTP_202_ACCEPTED)
+async def resend_invite(user_id: uuid.UUID, admin: CanManageUsers, session: SessionDep) -> dict[str, str]:
+    """Send a fresh set-password link (e.g. the first one expired). Older links stop working."""
+    user = await session.get(User, user_id)
+    if not user or not user.is_active:
+        raise NotFoundError("User not found")
+    if user.is_super_admin and not admin.is_super_admin:
+        raise PermissionDeniedError("Only a super admin can change a super admin")
+    await AuthService(UserRepository(session)).send_staff_invite(user, admin)
+    await session.commit()
+    kick_email()
+    return {"status": "sent"}
 
 
 @router.patch("/users/{user_id}", response_model=AdminUserOut)
