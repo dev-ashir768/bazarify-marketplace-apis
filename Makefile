@@ -1,4 +1,4 @@
-.PHONY: infra dev worker migrate migration test lint fmt openapi seed
+.PHONY: infra dev worker migrate migration test lint fmt openapi seed seed-demo
 
 infra:      ## start local postgres/redis/opensearch
 	docker compose --env-file .env -f docker/docker-compose.dev.yml up -d
@@ -18,5 +18,7 @@ fmt:
 	uv run ruff check --fix . && uv run ruff format .
 openapi:    ## regenerate docs/openapi.json (commit it)
 	uv run python scripts/export_openapi.py
-seed:       ## local demo data: 3 mock vendors + ~40 orders (never in production)
+seed:       ## super admin + portal menus (no mock vendors/stores)
+	PYTHONPATH=. uv run python scripts/seed.py
+seed-demo:  ## optional: 3 mock vendors + ~40 orders (never in production)
 	PYTHONPATH=. uv run python scripts/seed_demo.py

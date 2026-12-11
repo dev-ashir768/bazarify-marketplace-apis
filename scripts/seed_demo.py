@@ -1,10 +1,11 @@
-"""Local demo data: mock vendors with products, and orders in every state.
+"""Optional local demo data: mock vendors with products, and orders in every state.
 
-    make seed                                     # adds 3 demo vendors + ~40 orders + match candidates
+    make seed-demo                                # 3 demo vendors + ~40 orders + match candidates
     PYTHONPATH=. uv run python scripts/seed_demo.py --matches-only   # or --activity-only
-Never run against production. Uses the `mock` adapter (fake products, fake vendor order API).
-"""
 
+For admin + menus only, use `make seed` (scripts/seed.py). Never run against production.
+Uses the `mock` adapter (fake products, fake vendor order API).
+"""
 import asyncio
 import random
 import secrets
@@ -267,7 +268,7 @@ async def main() -> None:
                 await svc.set_credentials(
                     p.id,
                     {"product_count": 12, "catalog_seed": 900_000 + i * 50 + rnd.randint(0, 40_000) * 100,
-                     "id_prefix": f"D{tag}", "order_mode": mode, "store_count": 2},
+                     "id_prefix": f"D{tag}", "order_mode": mode},
                 )  # fmt: skip
                 job = await svc.start_job(p.id, SyncType.FULL, SyncTrigger.MANUAL)
                 await s.commit()

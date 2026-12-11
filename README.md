@@ -99,7 +99,7 @@ PATCH /admin/sources/{id} {token}                     rotate token (also updates
   category/brand/description, extra images, orders (`supports_orders = False`, so Orio products
   can't be checked out until the order API is added).
 
-**First super admin:** `uv run python -m app.cli create-super-admin you@example.com`
+**First super admin + menus:** set `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` in `.env`, then `make seed`. Or: `uv run python -m app.cli create-super-admin you@example.com`. Optional mock catalog/orders: `make seed-demo`.
 
 ## Catalog (normalization)
 

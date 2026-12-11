@@ -93,6 +93,10 @@ class Settings(BaseSettings):
     banner_images_dir: str = "./var/banner-images"
     banner_image_max_mb: int = 10
 
+    # `make seed` bootstrap admin (local/dev only; leave unset in production).
+    seed_admin_email: str | None = None
+    seed_admin_password: SecretStr | None = None
+
     # Images (SRS 8). These are defaults; admins override the tunables at runtime
     # (see app/modules/images/settings.py). Infrastructure-only values stay env-only.
     image_cache_dir: str = "./var/image-cache"
