@@ -45,6 +45,13 @@ class Settings(BaseSettings):
     )
     # Overrides on top of that list (checkout city name, case-insensitive -> city id).
     orio_city_ids: dict[str, int] = Field(default_factory=dict)
+    # Checkout city list when Orio's cities API is unreachable (or not configured).
+    checkout_fallback_cities: list[str] = Field(
+        default_factory=lambda: [
+            "Karachi", "Lahore", "Islamabad", "Rawalpindi", "Faisalabad",
+            "Multan", "Peshawar", "Quetta", "Hyderabad", "Sialkot",
+        ]
+    )  # fmt: skip
 
     # Infrastructure
     database_url: PostgresDsn

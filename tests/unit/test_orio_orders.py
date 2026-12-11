@@ -251,3 +251,12 @@ def test_normalize_simple_stock() -> None:
     keep_selling = a.normalize("1", {**base, "inventory_policy": "1", "inventory": [
         {"location_id": 9, "quantity": 0, "default": 1}]})  # fmt: skip
     assert keep_selling.variants[0].stock_status == StockStatus.IN_STOCK
+
+
+async def test_checkout_city_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    names = await cities.names()
+    assert "Karachi" in names and "Lahore" in names
+    assert "Alipur" not in names  # ambiguous: can't be delivered to until mapped
+    assert names == sorted(names, key=str.lower)
+    monkeypatch.setattr(get_settings(), "orio_city_ids", {"alipur": 20})
+    assert "Alipur" in await cities.names()

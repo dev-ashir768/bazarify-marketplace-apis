@@ -1,14 +1,17 @@
 """Checkout (cash on delivery) and order tracking. Guests can order; logged-in users get history."""
 
 import hmac
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.deps import CurrentUser, OptionalUser, SessionDep, VisitorSession
 from app.core.exceptions import AppError, NotFoundError
+from app.core.logging import get_logger
 from app.core.rate_limit import client_ip, enforce, ip_rate_limit
 from app.modules.notifications.tasks import kick as kick_email
 from app.modules.orders.checkout import CheckoutService, QuoteRejectedError, hash_token
@@ -25,9 +28,35 @@ from app.modules.orders.schemas import (
 )
 from app.modules.orders.tasks import dispatch_submit
 from app.modules.orders.views import order_out
+from app.modules.providers.adapters.orio import cities as orio_cities
 from app.workers.dispatch import enqueue_search_index
 
 router = APIRouter(tags=["checkout & orders"])
+log = get_logger(__name__)
+
+
+class CitiesOut(BaseModel):
+    cities: list[str]
+    # "orio": the live list orders are delivered to; "fallback": a short built-in list.
+    source: Literal["orio", "fallback"]
+
+
+@router.get(
+    "/checkout/cities",
+    response_model=CitiesOut,
+    dependencies=[Depends(ip_rate_limit("checkout:cities", limit=60, window_s=60))],
+)
+async def checkout_cities(response: Response) -> CitiesOut:
+    """Cities a customer can deliver to (the checkout dropdown). Cached on the server for hours."""
+    try:
+        names = await orio_cities.names()
+    except orio_cities.CitiesError as exc:
+        log.warning("checkout_cities_fallback", error=str(exc))
+        names = []
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    if not names:
+        return CitiesOut(cities=get_settings().checkout_fallback_cities, source="fallback")
+    return CitiesOut(cities=names, source="orio")
 
 
 @router.post(
@@ -38,6 +67,19 @@ router = APIRouter(tags=["checkout & orders"])
 async def quote(data: QuoteIn, session: SessionDep) -> QuoteOut:
     """Prices, per-vendor delivery fees and totals for a cart. Call before showing the total."""
     return await CheckoutService(session).quote(data.items)
+
+
+async def _check_city(city: str) -> None:
+    """With Orio orders on, refuse a city Orio can't deliver to (it would fail at the vendor).
+    If Orio's list can't be loaded, the order goes through and fulfilment retries the lookup."""
+    if not get_settings().orio_orders_enabled:
+        return
+    try:
+        known = await orio_cities.city_id(city) is not None
+    except orio_cities.CitiesError:
+        return
+    if not known:
+        raise AppError(f"We don't deliver to “{city}” yet. Pick a city from the list.")
 
 
 @router.post(
@@ -58,6 +100,7 @@ async def place_order(
     """Place a cash-on-delivery order. Send a unique `Idempotency-Key` per checkout attempt
     (e.g. a UUID generated when the checkout page opens): retries return the same order."""
     await enforce("checkout:phone", data.customer.phone, limit=5, window_s=3600)
+    await _check_city(data.customer.city)
     try:
         order, token, changed = await CheckoutService(session).place(
             data.items,

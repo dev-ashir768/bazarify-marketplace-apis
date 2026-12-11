@@ -1913,6 +1913,31 @@
         "title": "CategoryRef",
         "type": "object"
       },
+      "CitiesOut": {
+        "properties": {
+          "cities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cities",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "orio",
+              "fallback"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cities",
+          "source"
+        ],
+        "title": "CitiesOut",
+        "type": "object"
+      },
       "CredentialsIn": {
         "description": "Adapter-specific config/credentials. Validated against the adapter's `config_model`.\nStored encrypted; never returned by any endpoint.",
         "properties": {
@@ -15757,6 +15782,38 @@
         "summary": "List Categories",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/v1/checkout/cities": {
+      "get": {
+        "description": "Cities a customer can deliver to (the checkout dropdown). Cached on the server for hours.",
+        "operationId": "checkout_cities_api_v1_checkout_cities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitiesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "summary": "Checkout Cities",
+        "tags": [
+          "checkout & orders"
         ]
       }
     },
