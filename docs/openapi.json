@@ -1472,6 +1472,39 @@
         "title": "BannerPlacement",
         "type": "string"
       },
+      "BannerSizeRule": {
+        "properties": {
+          "max_ratio": {
+            "title": "Max Ratio",
+            "type": "number"
+          },
+          "min_height": {
+            "title": "Min Height",
+            "type": "integer"
+          },
+          "min_ratio": {
+            "title": "Min Ratio",
+            "type": "number"
+          },
+          "min_width": {
+            "title": "Min Width",
+            "type": "integer"
+          },
+          "ratio": {
+            "title": "Ratio",
+            "type": "number"
+          }
+        },
+        "required": [
+          "min_width",
+          "min_height",
+          "ratio",
+          "min_ratio",
+          "max_ratio"
+        ],
+        "title": "BannerSizeRule",
+        "type": "object"
+      },
       "BannerUpdate": {
         "properties": {
           "alt_text": {
@@ -1654,6 +1687,17 @@
             "contentMediaType": "application/octet-stream",
             "title": "File",
             "type": "string"
+          },
+          "placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BannerPlacement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Move it to this slot too"
           }
         },
         "required": [
@@ -9476,6 +9520,50 @@
           }
         ],
         "summary": "Create Banner",
+        "tags": [
+          "admin: banners"
+        ]
+      }
+    },
+    "/api/v1/admin/banners/size-rules": {
+      "get": {
+        "description": "Minimum size and accepted shape per slot (the portal checks images before uploading).",
+        "operationId": "banner_size_rules_api_v1_admin_banners_size_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/BannerSizeRule"
+                  },
+                  "propertyNames": {
+                    "$ref": "#/components/schemas/BannerPlacement"
+                  },
+                  "title": "Response Banner Size Rules Api V1 Admin Banners Size Rules Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Banner Size Rules",
         "tags": [
           "admin: banners"
         ]

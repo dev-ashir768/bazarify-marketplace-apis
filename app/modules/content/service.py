@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any
@@ -26,7 +27,55 @@ from app.modules.images.storage.base import ImageStorage
 from app.modules.images.storage.local_fs import LocalFSStorage
 
 BANNER_BOX = 2400  # longest side; covers the full-width hero on 2x screens
-BANNER_MIN_WIDTH = 600
+
+
+@dataclass(frozen=True)
+class SizeRule:
+    """What artwork fits a slot: big enough to stay sharp, and close to the slot's shape so the
+    storefront's crop (object-cover) doesn't cut off text."""
+
+    min_width: int
+    min_height: int
+    ratio: float  # the slot's width / height
+    tolerance: float = 0.1  # +/- share of `ratio` that is still accepted
+
+    @property
+    def ratio_range(self) -> tuple[float, float]:
+        return self.ratio * (1 - self.tolerance), self.ratio * (1 + self.tolerance)
+
+
+# Storefront slots: hero is 1283x447 (2.87:1), side sliders 414x300 (1.38:1).
+SIZE_RULES: dict[BannerPlacement, SizeRule] = {
+    BannerPlacement.HERO: SizeRule(min_width=1600, min_height=550, ratio=2.87),
+    BannerPlacement.SIDE_TOP: SizeRule(min_width=600, min_height=430, ratio=1.38),
+    BannerPlacement.SIDE_BOTTOM: SizeRule(min_width=600, min_height=430, ratio=1.38),
+}
+PLACEMENT_LABEL = {
+    BannerPlacement.HERO: "the main carousel",
+    BannerPlacement.SIDE_TOP: "the side slots",
+    BannerPlacement.SIDE_BOTTOM: "the side slots",
+}
+
+
+def check_size(placement: BannerPlacement, width: int, height: int) -> None:
+    """Raises AppError naming what's wrong and what size works."""
+    rule = SIZE_RULES[placement]
+    where = PLACEMENT_LABEL[placement]
+    ideal = f"e.g. {round(rule.min_width * 1.5)} x {round(rule.min_width * 1.5 / rule.ratio)} px"
+    if width < rule.min_width or height < rule.min_height:
+        raise AppError(
+            f"Image is {width} x {height} px; {where} needs at least "
+            f"{rule.min_width} x {rule.min_height} px ({ideal})."
+        )
+    lo, hi = rule.ratio_range
+    if not lo <= width / height <= hi:
+        shape = "too tall" if width / height < lo else "too wide"
+        raise AppError(
+            f"Image shape is {shape} ({width} x {height} px, {width / height:.2f}:1); {where} needs about "
+            f"{rule.ratio}:1, between {lo:.2f}:1 and {hi:.2f}:1 ({ideal})."
+        )
+
+
 BANNER_QUALITY = 85
 
 
@@ -68,15 +117,14 @@ class BannerService:
         self.s = session
         self.cfg = get_settings()
 
-    async def _encode(self, data: bytes) -> tuple[str, int, int, int]:
+    async def _encode(self, data: bytes, placement: BannerPlacement) -> tuple[str, int, int, int]:
         max_mb = self.cfg.banner_image_max_mb
         settings = ImageSettings.model_validate({**env_defaults(), "max_input_mb": max_mb})
         try:
             info, img = await asyncio.to_thread(inspect, data, settings)
         except InvalidImageError as exc:
             raise AppError(f"Invalid image: {exc}") from None
-        if info.width < BANNER_MIN_WIDTH:
-            raise AppError(f"Image is too small ({info.width}px wide); use at least {BANNER_MIN_WIDTH}px")
+        check_size(placement, info.width, info.height)
         # Re-encode: strips metadata (EXIF/GPS) and anything hidden in the uploaded file.
         out = await asyncio.to_thread(
             render_variant, img, "banner", BANNER_BOX, BANNER_QUALITY, info.has_alpha
@@ -96,7 +144,7 @@ class BannerService:
         return b
 
     async def create(self, fields: BannerFields, data: bytes) -> Banner:
-        key, w, h, size = await self._encode(data)
+        key, w, h, size = await self._encode(data, fields.placement)
         b = Banner(
             id=uuid.uuid4(), **fields.model_dump(), storage_key=key, width=w, height=h, size_bytes=size
         )
@@ -112,16 +160,23 @@ class BannerService:
             if k in ("title", "alt_text", "placement", "sort_order", "is_active") and v is None:
                 continue  # required fields: null means "leave as is"
             setattr(b, k, v)
+        if "placement" in changes and changes["placement"] is not None:
+            check_size(b.placement, b.width, b.height)  # the current image must fit the new slot
         if b.starts_at and b.ends_at and b.ends_at <= b.starts_at:
             raise AppError("End time must be after the start time")
         await self.s.flush()
         await self.s.refresh(b)
         return b
 
-    async def replace_image(self, banner_id: uuid.UUID, data: bytes) -> Banner:
+    async def replace_image(
+        self, banner_id: uuid.UUID, data: bytes, placement: BannerPlacement | None = None
+    ) -> Banner:
+        """`placement` moves the banner along with the new image (checked against the new slot)."""
         b = await self.get(banner_id)
         old = b.storage_key
-        b.storage_key, b.width, b.height, b.size_bytes = await self._encode(data)
+        b.storage_key, b.width, b.height, b.size_bytes = await self._encode(data, placement or b.placement)
+        if placement:
+            b.placement = placement
         await self.s.flush()
         if old != b.storage_key:
             await self._drop_file_if_unused(old)

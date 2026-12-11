@@ -11,14 +11,26 @@ from app.core.config import get_settings
 from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import AppError
 from app.modules.content.models import BannerPlacement
-from app.modules.content.schemas import AdminBannerOut, BannerFields, BannerUpdate
-from app.modules.content.service import BannerService, to_admin
+from app.modules.content.schemas import AdminBannerOut, BannerFields, BannerSizeRule, BannerUpdate
+from app.modules.content.service import SIZE_RULES, BannerService, to_admin
 from app.modules.users.models import User
 
 router = APIRouter(prefix="/admin/banners", tags=["admin: banners"])
 
 CanRead = Annotated[User, Depends(require_permission("catalog:read"))]
 CanManage = Annotated[User, Depends(require_permission("catalog:manage"))]
+
+
+@router.get("/size-rules", response_model=dict[BannerPlacement, BannerSizeRule])
+async def banner_size_rules(_: CanRead) -> dict[BannerPlacement, BannerSizeRule]:
+    """Minimum size and accepted shape per slot (the portal checks images before uploading)."""
+    out: dict[BannerPlacement, BannerSizeRule] = {}
+    for p, r in SIZE_RULES.items():
+        lo, hi = r.ratio_range
+        out[p] = BannerSizeRule(
+            min_width=r.min_width, min_height=r.min_height, ratio=r.ratio, min_ratio=lo, max_ratio=hi
+        )
+    return out
 
 
 async def _read_upload(file: UploadFile) -> bytes:
@@ -74,9 +86,13 @@ async def update_banner(
 
 @router.put("/{banner_id}/image", response_model=AdminBannerOut)
 async def replace_banner_image(
-    banner_id: uuid.UUID, _: CanManage, session: SessionDep, file: Annotated[UploadFile, File()]
+    banner_id: uuid.UUID,
+    _: CanManage,
+    session: SessionDep,
+    file: Annotated[UploadFile, File()],
+    placement: Annotated[BannerPlacement | None, Form(description="Move it to this slot too")] = None,
 ) -> AdminBannerOut:
-    banner = await BannerService(session).replace_image(banner_id, await _read_upload(file))
+    banner = await BannerService(session).replace_image(banner_id, await _read_upload(file), placement)
     await session.commit()
     return to_admin(banner)
 

@@ -83,3 +83,11 @@ class AdminBannerOut(BannerOut):
     live: bool  # active and inside its schedule right now
     created_at: datetime
     updated_at: datetime
+
+
+class BannerSizeRule(BaseModel):
+    min_width: int
+    min_height: int
+    ratio: float  # ideal width / height
+    min_ratio: float
+    max_ratio: float
