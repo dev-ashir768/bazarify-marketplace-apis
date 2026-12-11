@@ -40,6 +40,11 @@ class Store(TimestampMixin, Base):
     status: Mapped[StoreStatus] = mapped_column(
         Enum(StoreStatus, name="store_status", values_callable=lambda x: [m.value for m in x]), index=True
     )
+    # Category for this store's products while they have none of their own (Orio sends none).
+    # Products whose category an admin set (locked) keep it.
+    default_category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="SET NULL"), index=True
+    )
     # Fields an admin edited: sync no longer overwrites them (same rule as products).
     locked_fields: Mapped[list[str]] = mapped_column(JSONB, default=list)
 

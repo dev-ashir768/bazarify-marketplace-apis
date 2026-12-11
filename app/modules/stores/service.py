@@ -14,7 +14,7 @@ from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.text import slugify
-from app.modules.catalog.models import ProductOffer, ProductVariant
+from app.modules.catalog.models import Product, ProductOffer, ProductStatus, ProductVariant
 from app.modules.catalog.repository import CatalogRepository
 from app.modules.providers.normalized import NormalizedStore
 from app.modules.stores.models import ProviderStoreMapping, Store, StoreStatus
@@ -191,3 +191,35 @@ async def set_hidden(session: AsyncSession, store: Store, hidden: bool) -> set[u
         store.status = StoreStatus.ACTIVE if present else StoreStatus.CLOSED
     await session.flush()
     return await apply_visibility(session, [store.id])
+
+
+def unlocked_category(query: Any) -> Any:
+    """Products whose category an admin hasn't set by hand."""
+    return query.where(
+        ~Product.locked_fields.contains(["category_id"]), Product.status != ProductStatus.MERGED
+    )
+
+
+async def apply_default_category(
+    session: AsyncSession, store: Store, previous: uuid.UUID | None
+) -> set[uuid.UUID]:
+    """After a store's default category changes: its products without a hand-set category move to
+    the new one (or, when cleared, leave the old default). Returns the product ids changed."""
+    in_store = (
+        select(ProductVariant.product_id)
+        .join(ProductOffer, ProductOffer.variant_id == ProductVariant.id)
+        .where(ProductOffer.store_id == store.id)
+    )
+    query = unlocked_category(update(Product).where(Product.id.in_(in_store)))
+    if store.default_category_id is None:
+        if previous is None:
+            return set()
+        query = query.where(Product.category_id == previous)
+    else:
+        query = query.where(Product.category_id.is_distinct_from(store.default_category_id))
+    rows = await session.execute(
+        query.values(category_id=store.default_category_id)
+        .returning(Product.id)
+        .execution_options(synchronize_session=False)
+    )
+    return {r[0] for r in rows}

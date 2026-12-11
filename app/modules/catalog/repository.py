@@ -101,6 +101,9 @@ class CatalogRepository:
         max_price: Decimal | None = None,
         in_stock: bool | None = None,
         provider_id: uuid.UUID | None = None,
+        store_id: uuid.UUID | None = None,
+        category_id: uuid.UUID | None = None,
+        uncategorized: bool = False,
         sort: ProductSort = "newest",
         limit: int = 24,
         offset: int = 0,
@@ -126,6 +129,16 @@ class CatalogRepository:
                 .where(ProductVariant.product_id == Product.id)
                 .where(ProductOffer.variant_id == ProductVariant.id, ProductOffer.provider_id == provider_id)
             )
+        if store_id:
+            query = query.where(
+                exists()
+                .where(ProductVariant.product_id == Product.id)
+                .where(ProductOffer.variant_id == ProductVariant.id, ProductOffer.store_id == store_id)
+            )
+        if category_id:
+            query = query.where(Product.category_id == category_id)
+        if uncategorized:
+            query = query.where(Product.category_id.is_(None))
         total = await self.session.scalar(select(func.count()).select_from(query.subquery())) or 0
         order: dict[str, Any] = {
             "newest": Product.created_at.desc(),

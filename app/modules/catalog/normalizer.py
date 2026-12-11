@@ -292,11 +292,15 @@ class _Batch:
         locked = set(product.locked_fields or [])
         brand = await self.repo.get_or_create_brand(norm.brand) if norm.brand else None
         category = await self.repo.get_or_create_category_path(norm.category_path)
+        category_id = category.id if category else None
+        if category_id is None:  # vendor sent none: the store's default category
+            store = await self.stores.get(norm.store_external_id)
+            category_id = store.default_category_id if store else None
         values: dict[str, Any] = {
             "title": norm.title,
             "description": norm.description,
             "brand_id": brand.id if brand else None,
-            "category_id": category.id if category else None,
+            "category_id": category_id,
             "attributes": norm.attributes,
             "specifications": norm.specifications,
             "weight_grams": norm.weight_grams,

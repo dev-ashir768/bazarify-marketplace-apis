@@ -6,7 +6,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
 from app.core.deps import SessionDep, require_permission
-from app.core.exceptions import AppError, NotFoundError
+from app.core.exceptions import AppError, ConflictError, NotFoundError
+from app.core.text import slugify
 from app.modules.catalog.models import Brand, Category, MatchStatus, Product, ProductStatus
 from app.modules.catalog.repository import CatalogRepository
 from app.modules.catalog.schemas import (
@@ -48,12 +49,35 @@ async def list_products(
     status: ProductStatus | None = None,
     q: str | None = None,
     provider_id: uuid.UUID | None = None,
+    store_id: uuid.UUID | None = None,
+    category_id: uuid.UUID | None = None,
+    uncategorized: bool = False,
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Page[AdminProductItem]:
     return await _svc(session).list_admin(
-        status=status, q=q, provider_id=provider_id, limit=limit, offset=offset
-    )
+        status=status, q=q, provider_id=provider_id, store_id=store_id, category_id=category_id,
+        uncategorized=uncategorized, limit=limit, offset=offset,
+    )  # fmt: skip
+
+
+class BulkCategoryIn(BaseModel):
+    product_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    category_id: uuid.UUID | None  # None = back to automatic (the store's default category)
+
+
+class BulkResult(BaseModel):
+    updated: int
+
+
+@router.post("/products/bulk-category", response_model=BulkResult)
+async def bulk_category(data: BulkCategoryIn, _: CanManage, session: SessionDep) -> BulkResult:
+    """Put many products in one category at once. They stay there: sync and store default
+    categories no longer change them (until reset with category_id null)."""
+    ids = await _svc(session).bulk_set_category(data.product_ids, data.category_id)
+    await session.commit()
+    enqueue_search_index(ids)
+    return BulkResult(updated=len(ids))
 
 
 @router.get("/products/{product_id}", response_model=AdminProductDetail)
@@ -169,6 +193,54 @@ async def merge_brand(brand_id: uuid.UUID, data: BrandMergeIn, _: CanManage, ses
     await session.commit()
     enqueue_search_index(ids)
     return out
+
+
+class CategoryIn(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+    parent_id: uuid.UUID | None = None  # None = top level
+
+
+@router.post("/categories", response_model=CategoryOut, status_code=201)
+async def create_category(data: CategoryIn, _: CanManage, session: SessionDep) -> CategoryOut:
+    """Admin-made category. Its slug/path is fixed from the name now; renaming changes only the
+    display name."""
+    name = " ".join(data.name.split())
+    slug = slugify(name)
+    if not slug:
+        raise AppError("Name needs letters or numbers")
+    parent = await session.get(Category, data.parent_id) if data.parent_id else None
+    if data.parent_id and not parent:
+        raise NotFoundError("Parent category not found")
+    path = f"{parent.path}/{slug}" if parent else slug
+    if await session.scalar(select(Category.id).where(Category.path == path)):
+        raise ConflictError(f"'{name}' already exists there")
+    category = Category(
+        id=uuid.uuid4(), name=name, slug=slug, path=path, parent_id=parent.id if parent else None
+    )
+    session.add(category)
+    await session.flush()
+    out = CategoryOut.model_validate(category)
+    await session.commit()
+    return out
+
+
+@router.delete("/categories/{category_id}", status_code=204)
+async def delete_category(category_id: uuid.UUID, _: CanManage, session: SessionDep) -> None:
+    """Only a category without subcategories. Its products become uncategorized and go back to
+    automatic (their store's default category on the next sync); stores using it as default lose it."""
+    category = await session.get(Category, category_id)
+    if not category:
+        raise NotFoundError("Category not found")
+    if await session.scalar(select(Category.id).where(Category.parent_id == category_id).limit(1)):
+        raise ConflictError("Delete or move its subcategories first")
+    products = list(await session.scalars(select(Product).where(Product.category_id == category_id)))
+    for p in products:
+        p.category_id = None
+        p.locked_fields = sorted(set(p.locked_fields or []) - {"category_id"})
+    await session.flush()
+    await session.delete(category)
+    await session.commit()
+    enqueue_search_index([p.id for p in products])
 
 
 @router.patch("/categories/{category_id}", response_model=CategoryOut)

@@ -56,6 +56,8 @@ class MockConfig(BaseModel):
     # store numbers the provider stopped listing.
     store_count: int = Field(default=0, ge=0, le=100)
     closed_stores: list[int] = Field(default_factory=list)
+    # False: send no categories (like Orio), so store default categories apply.
+    with_categories: bool = True
 
 
 _PROGRESS = [
@@ -247,7 +249,7 @@ class MockAdapter(ProviderAdapter):
             title=payload["title"],
             description=payload.get("description"),
             brand=payload.get("brand"),
-            category_path=payload.get("category", []),
+            category_path=payload.get("category", []) if self.config.with_categories else [],
             weight_grams=payload.get("weight_g"),
             image_urls=payload.get("images", []),
             store_external_id=payload.get("store"),

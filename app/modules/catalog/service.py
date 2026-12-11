@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Sequence
 from decimal import Decimal
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import String, delete, func, select
 
 from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.modules.catalog.models import (
@@ -219,11 +219,17 @@ class CatalogService:
         provider_id: uuid.UUID | None,
         limit: int,
         offset: int,
+        store_id: uuid.UUID | None = None,
+        category_id: uuid.UUID | None = None,
+        uncategorized: bool = False,
     ) -> Page[AdminProductItem]:
         rows, total = await self.repo.list_products(
             statuses=[status] if status else list(ProductStatus),
             q=q,
             provider_id=provider_id,
+            store_id=store_id,
+            category_id=category_id,
+            uncategorized=uncategorized,
             limit=limit,
             offset=offset,
         )
@@ -256,6 +262,43 @@ class CatalogService:
         await self.repo.refresh_aggregates([p.id])
         await self.repo.session.refresh(p)
         return await self._list_item(p, AdminProductItem)
+
+    async def bulk_set_category(
+        self, product_ids: Sequence[uuid.UUID], category_id: uuid.UUID | None
+    ) -> list[uuid.UUID]:
+        """category_id set: put the products in it and lock it (sync and store defaults won't
+        change it). None: unlock, back to automatic (their store's default category)."""
+        if category_id and not await self.repo.get_category(category_id):
+            raise AppError("Category not found")
+        s = self.repo.session
+        products = list(
+            await s.scalars(
+                select(Product).where(Product.id.in_(product_ids), Product.status != ProductStatus.MERGED)
+            )
+        )
+        defaults: dict[uuid.UUID, uuid.UUID] = {}
+        if category_id is None:
+            rows = await s.execute(
+                select(ProductVariant.product_id, func.min(Store.default_category_id.cast(String)))
+                .join(ProductOffer, ProductOffer.variant_id == ProductVariant.id)
+                .join(Store, Store.id == ProductOffer.store_id)
+                .where(ProductVariant.product_id.in_([p.id for p in products]))
+                .where(Store.default_category_id.is_not(None))
+                .group_by(ProductVariant.product_id)
+            )
+            defaults = {pid: uuid.UUID(cid) for pid, cid in rows}
+        for p in products:
+            locked = set(p.locked_fields or [])
+            if category_id is None:
+                locked.discard("category_id")
+                if p.id in defaults:
+                    p.category_id = defaults[p.id]
+            else:
+                p.category_id = category_id
+                locked.add("category_id")
+            p.locked_fields = sorted(locked)
+        await s.flush()
+        return [p.id for p in products]
 
     async def candidate_detail(self, c: MatchCandidate) -> MatchCandidateDetail:
         offer = await self.repo.get_offer(c.offer_id)

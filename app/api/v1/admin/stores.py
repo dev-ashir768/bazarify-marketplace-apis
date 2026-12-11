@@ -7,8 +7,9 @@ from sqlalchemy import func, select
 
 from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import NotFoundError
+from app.modules.catalog.models import Category
 from app.modules.stores.models import ProviderStoreMapping, Store, StoreStatus
-from app.modules.stores.service import set_hidden
+from app.modules.stores.service import apply_default_category, set_hidden
 from app.modules.users.models import User
 from app.workers.dispatch import enqueue_search_index
 
@@ -30,6 +31,7 @@ class AdminStoreOut(BaseModel):
     logo_url: str | None
     status: StoreStatus
     locked_fields: list[str]
+    default_category_id: uuid.UUID | None = None
     provider_id: uuid.UUID | None = None
     external_store_id: str | None = None
     listed_by_provider: bool = False
@@ -43,6 +45,8 @@ class StoreUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     logo_url: str | None = Field(default=None, max_length=2048)
     hidden: bool | None = None  # hide/unhide: its products disappear/return everywhere
+    # Category for its products that have none set by hand (null clears it). Applied right away.
+    default_category_id: uuid.UUID | None = None
 
 
 class Page(BaseModel):
@@ -96,7 +100,7 @@ async def update_store(
     store = await session.get(Store, store_id)
     if not store:
         raise NotFoundError("Store not found")
-    changes = data.model_dump(exclude_unset=True, exclude={"hidden"})
+    changes = data.model_dump(exclude_unset=True, exclude={"hidden", "default_category_id"})
     locked = set(store.locked_fields or [])
     for key, value in changes.items():
         if key in EDITABLE:
@@ -106,6 +110,16 @@ async def update_store(
     touched: set[uuid.UUID] = set()
     if data.hidden is not None:
         touched = await set_hidden(session, store, data.hidden)
+    if (
+        "default_category_id" in data.model_fields_set
+        and data.default_category_id != store.default_category_id
+    ):
+        if data.default_category_id and not await session.get(Category, data.default_category_id):
+            raise NotFoundError("Category not found")
+        previous = store.default_category_id
+        store.default_category_id = data.default_category_id
+        await session.flush()
+        touched |= await apply_default_category(session, store, previous)
     await session.flush()
     out = await _out(session, store)
     await session.commit()
