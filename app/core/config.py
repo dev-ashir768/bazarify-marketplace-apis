@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 30
     # Fernet key used to encrypt provider credentials at rest.
     credentials_encryption_key: SecretStr | None = None
+    # Orio OMS marketplace API: one token for the whole vendor directory and every imported
+    # Orio vendor. Set it here (not in the portal); changing it needs only an API/worker restart.
+    orio_api_token: SecretStr | None = None
+    orio_api_base_url: str = "https://oms.getorio.com/api/marketplace"
 
     # Infrastructure
     database_url: PostgresDsn

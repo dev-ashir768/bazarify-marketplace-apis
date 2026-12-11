@@ -24,8 +24,9 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, Field, SecretStr
 
+from app.core.config import get_settings
 from app.modules.providers.adapters.base import ProductPage, ProviderAdapter, RawProduct
-from app.modules.providers.adapters.orio.client import DEFAULT_BASE_URL, OrioClient
+from app.modules.providers.adapters.orio.client import DEFAULT_BASE_URL, OrioClient, OrioError
 from app.modules.providers.adapters.registry import register_adapter
 from app.modules.providers.normalized import (
     NormalizedProduct,
@@ -44,7 +45,7 @@ class OrioStore(BaseModel):
 
 
 class OrioConfig(BaseModel):
-    token: SecretStr
+    token: SecretStr | None = None  # legacy; ORIO_API_TOKEN in .env takes precedence
     acno: str = Field(pattern=r"^[A-Z]{2}-\d{1,10}$")
     stores: list[OrioStore] = Field(default_factory=list)  # enabled stores only
     api_base_url: str = DEFAULT_BASE_URL
@@ -87,8 +88,12 @@ class OrioAdapter(ProviderAdapter):
     @property
     def client(self) -> OrioClient:
         if self._client is None:
+            env = get_settings().orio_api_token
+            token = env if env is not None and env.get_secret_value().strip() else self.config.token
+            if token is None:
+                raise OrioError("ORIO_API_TOKEN is not set in the API's .env", auth=True)
             self._client = OrioClient(
-                self.config.token.get_secret_value(), self.config.api_base_url, transport=self._transport
+                token.get_secret_value().strip(), self.config.api_base_url, transport=self._transport
             )
         return self._client
 

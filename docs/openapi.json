@@ -7045,45 +7045,6 @@
         "title": "SearchResponse",
         "type": "object"
       },
-      "SourceIn": {
-        "properties": {
-          "adapter_key": {
-            "default": "orio",
-            "title": "Adapter Key",
-            "type": "string"
-          },
-          "api_base_url": {
-            "default": "https://oms.getorio.com/api/marketplace",
-            "pattern": "^https://",
-            "title": "Api Base Url",
-            "type": "string"
-          },
-          "code": {
-            "pattern": "^[a-z][a-z0-9_]{1,29}$",
-            "title": "Code",
-            "type": "string"
-          },
-          "name": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "token": {
-            "maxLength": 500,
-            "minLength": 10,
-            "title": "Token",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "name",
-          "token"
-        ],
-        "title": "SourceIn",
-        "type": "object"
-      },
       "SourceOut": {
         "properties": {
           "adapter_key": {
@@ -7178,19 +7139,6 @@
               }
             ],
             "title": "Name"
-          },
-          "token": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "minLength": 10,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Token"
           }
         },
         "title": "SourceUpdate",
@@ -13476,60 +13424,6 @@
           }
         ],
         "summary": "List Sources",
-        "tags": [
-          "admin: vendor sources"
-        ]
-      },
-      "post": {
-        "operationId": "create_source_api_v1_admin_sources_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SourceIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SourceOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Validation error"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error (any 4xx/5xx)"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Create Source",
         "tags": [
           "admin: vendor sources"
         ]

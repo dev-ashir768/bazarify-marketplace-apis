@@ -2,7 +2,8 @@
 choose which stores to sync.
 
 Flow in the portal:
-  1. POST /admin/sources (once; token)  ->  POST /admin/sources/{id}/refresh (vendor directory)
+  1. The Orio source is created on API startup from ORIO_API_TOKEN (.env); GET /admin/sources
+     lists it, POST /admin/sources/{id}/refresh reloads the vendor directory
   2. GET  /admin/sources/{id}/vendors?has_products=true&q=...     list vendors
   3. GET  /admin/sources/{id}/vendors/{vendor_id}?live=true       its stores (fresh counts)
   4. POST /admin/sources/{id}/vendors/{vendor_id}/import {store_ids}   -> provider + first sync
@@ -23,7 +24,6 @@ from sqlalchemy import select
 from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import AppError
 from app.modules.providers import tasks as provider_tasks
-from app.modules.providers.adapters.orio.client import DEFAULT_BASE_URL
 from app.modules.providers.models import Provider, SyncTrigger, SyncType
 from app.modules.providers.repository import ProviderRepository
 from app.modules.providers.service import ProviderService
@@ -39,17 +39,8 @@ CanManage = Annotated[User, Depends(require_permission("providers:manage"))]
 CanSync = Annotated[User, Depends(require_permission("providers:sync"))]
 
 
-class SourceIn(BaseModel):
-    code: str = Field(pattern=r"^[a-z][a-z0-9_]{1,29}$")
-    name: str = Field(min_length=1, max_length=200)
-    adapter_key: str = "orio"
-    api_base_url: str = Field(default=DEFAULT_BASE_URL, pattern=r"^https://")
-    token: str = Field(min_length=10, max_length=500)
-
-
 class SourceUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    token: str | None = Field(default=None, min_length=10, max_length=500)  # also updates imported vendors
     is_active: bool | None = None
 
 
@@ -138,14 +129,6 @@ async def _detail(svc: SourceService, v: SourceVendor) -> VendorDetail:
     )
 
 
-@router.post("", response_model=SourceOut, status_code=status.HTTP_201_CREATED)
-async def create_source(data: SourceIn, _: CanManage, session: SessionDep) -> SourceOut:
-    source = await SourceService(session).create(
-        data.code, data.name, data.adapter_key, data.api_base_url, data.token
-    )
-    return SourceOut.model_validate(source)
-
-
 @router.get("", response_model=list[SourceOut])
 async def list_sources(_: CanRead, session: SessionDep) -> list[SourceOut]:
     return [
@@ -164,8 +147,6 @@ async def update_source(
         source.name = data.name
     if data.is_active is not None:
         source.is_active = data.is_active
-    if data.token:
-        await svc.set_token(source, data.token)
     await session.flush()
     return SourceOut.model_validate(source)
 

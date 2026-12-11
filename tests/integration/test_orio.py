@@ -9,8 +9,10 @@ from typing import Any
 import httpx
 import pytest
 from httpx import AsyncClient
+from pydantic import SecretStr
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.crypto import decrypt_json
 from app.modules.catalog.normalizer import Normalizer
 from app.modules.providers.adapters.base import AdapterContext
@@ -125,12 +127,19 @@ async def test_directory_import_and_sync(
     admin_headers: dict[str, str],
     orio: FakeOrio,
     sent_tasks: list[Any],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     h = admin_headers
-    code = f"orio{secrets.token_hex(3)}"
-    r = await client.post(API, headers=h, json={"code": code, "name": "Orio", "token": TOKEN})
-    assert r.status_code == 201 and "token" not in r.text
-    sid = r.json()["id"]
+    monkeypatch.setattr(get_settings(), "orio_api_token", SecretStr(TOKEN))  # ORIO_API_TOKEN in .env
+    async with sessionmaker() as s:  # created on API startup in real runs
+        source = await SourceService(s).create(
+            f"orio{secrets.token_hex(3)}", "Orio", "orio", orio_client.DEFAULT_BASE_URL
+        )
+        await s.commit()
+    sid = str(source.id)
+    listed = (await client.get(API, headers=h)).json()
+    assert sid in [x["id"] for x in listed] and "token" not in json.dumps(listed)
+    assert (await client.post(API, headers=h, json={"code": "x", "name": "x"})).status_code == 405
 
     # Refresh runs as a task; run it inline here.
     assert (await client.post(f"{API}/{sid}/refresh", headers=h)).status_code == 202
@@ -167,12 +176,10 @@ async def test_directory_import_and_sync(
     again = await client.post(f"{API}/{sid}/vendors/{vid}/import", headers=h, json={"store_ids": []})
     assert again.status_code == 409
 
-    async with sessionmaker() as s:  # token stored encrypted in the provider config
+    async with sessionmaker() as s:  # the token is not copied into the vendor's config
         cfg = decrypt_json((await ProviderRepository(s).get_config(pid)).encrypted_config)  # type: ignore[union-attr]
     assert (
-        cfg["token"] == TOKEN
-        and cfg["acno"] == orio.big
-        and [x["id"] for x in cfg["stores"]] == [orio.store_a]
+        not cfg.get("token") and cfg["acno"] == orio.big and [x["id"] for x in cfg["stores"]] == [orio.store_a]
     )
 
     await SyncEngine(sessionmaker).run(job_id)
@@ -205,7 +212,8 @@ async def test_directory_import_and_sync(
         )
     assert len(active) == 3
 
-    # Token rotation reaches imported vendors; a wrong token fails the sync cleanly.
+    # Token rotation: Orio starts expecting a new token -> sync fails cleanly; after the new
+    # token is set in .env (here: settings) every imported vendor uses it.
     orio.token = "mkp_rotated_token_999"
     r = await client.post(f"{API}/{sid}/vendors/{vid}/sync", headers=h)
     async with sessionmaker() as s:
@@ -214,7 +222,7 @@ async def test_directory_import_and_sync(
     assert (
         status.value == "failed" and job is not None and "unauthorized" in (job.error_message or "").lower()
     )
-    await client.patch(f"{API}/{sid}", headers=h, json={"token": "mkp_rotated_token_999"})
+    monkeypatch.setattr(get_settings(), "orio_api_token", SecretStr("mkp_rotated_token_999"))
     r = await client.post(f"{API}/{sid}/vendors/{vid}/sync", headers=h)
     assert (await SyncEngine(sessionmaker).run(uuid.UUID(r.json()["job_id"]))).value == "succeeded"
 

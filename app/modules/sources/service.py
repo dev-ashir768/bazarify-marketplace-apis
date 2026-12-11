@@ -7,6 +7,7 @@ from sqlalchemy import Text, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.crypto import decrypt_json, encrypt_json
 from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.core.logging import get_logger
@@ -22,12 +23,16 @@ SUPPORTED = {"orio"}
 IMAGE_DOMAINS = {"orio": ["oms.getorio.com"]}
 
 
-def _token(source: VendorSource) -> str:
-    return str(decrypt_json(source.encrypted_token)["token"])
+def orio_token() -> str:
+    """The Orio API token, from ORIO_API_TOKEN in the API's .env."""
+    token = get_settings().orio_api_token
+    if token is None or not token.get_secret_value().strip():
+        raise AppError("ORIO_API_TOKEN is not set in the API's .env")
+    return token.get_secret_value().strip()
 
 
 def _client(source: VendorSource) -> OrioClient:
-    return OrioClient(_token(source), source.api_base_url)
+    return OrioClient(orio_token(), source.api_base_url)
 
 
 def _store(row: dict[str, Any]) -> dict[str, Any]:
@@ -59,9 +64,7 @@ class SourceService:
             raise NotFoundError("Source not found")
         return source
 
-    async def create(
-        self, code: str, name: str, adapter_key: str, api_base_url: str, token: str
-    ) -> VendorSource:
+    async def create(self, code: str, name: str, adapter_key: str, api_base_url: str) -> VendorSource:
         if adapter_key not in SUPPORTED:
             raise AppError(f"Unsupported source adapter; available: {sorted(SUPPORTED)}")
         if await self.s.scalar(select(VendorSource.id).where(VendorSource.code == code)):
@@ -71,31 +74,21 @@ class SourceService:
             name=name,
             adapter_key=adapter_key,
             api_base_url=api_base_url,
-            encrypted_token=encrypt_json({"token": token}),
+            encrypted_token=encrypt_json({}),  # legacy column: the token now lives in .env
         )
         self.s.add(source)
         await self.s.flush()
         return source
 
-    async def set_token(self, source: VendorSource, token: str) -> int:
-        """Replace the token here and in every imported vendor. Returns providers updated."""
-        source.encrypted_token = encrypt_json({"token": token})
-        repo = ProviderRepository(self.s)
-        n = 0
-        for pid in await self.s.scalars(
-            select(SourceVendor.provider_id).where(
-                SourceVendor.source_id == source.id, SourceVendor.provider_id.is_not(None)
-            )
-        ):
-            cfg = await repo.get_config(pid) if pid else None
-            if cfg is None or pid is None:
-                continue
-            data = decrypt_json(cfg.encrypted_config)
-            data["token"] = token
-            await repo.save_config(pid, encrypt_json(data))
-            n += 1
-        await self.s.flush()
-        return n
+    async def ensure_orio(self) -> VendorSource | None:
+        """Create the Orio source when ORIO_API_TOKEN is set and it doesn't exist yet.
+        Returns the new source (caller should refresh its directory), else None."""
+        settings = get_settings()
+        if settings.orio_api_token is None or not settings.orio_api_token.get_secret_value().strip():
+            return None
+        if await self.s.scalar(select(VendorSource.id).where(VendorSource.adapter_key == "orio")):
+            return None
+        return await self.create("orio", "Orio", "orio", settings.orio_api_base_url)
 
     # --- Directory -----------------------------------------------------------------------------
     async def refresh(self, source: VendorSource) -> dict[str, int]:
@@ -274,7 +267,6 @@ class SourceService:
         await svc.set_credentials(
             out.id,
             {
-                "token": _token(source),
                 "acno": v.external_id,
                 "stores": stores,
                 "api_base_url": source.api_base_url,
@@ -298,7 +290,8 @@ class SourceService:
         repo = ProviderRepository(self.s)
         cfg = await repo.get_config(v.provider_id)
         data = decrypt_json(cfg.encrypted_config) if cfg else {}
-        data.update({"stores": stores, "acno": v.external_id, "token": _token(source)})
+        data.pop("token", None)  # older imports kept a copy; the adapter now reads .env
+        data.update({"stores": stores, "acno": v.external_id})
         await ProviderService(repo).set_credentials(v.provider_id, data)
         job = await ProviderService(repo).start_job(v.provider_id, SyncType.FULL, SyncTrigger.MANUAL, user_id)
         return v, job
