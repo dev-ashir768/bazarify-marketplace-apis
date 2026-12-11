@@ -29,6 +29,14 @@ def pending_key() -> str:
     return f"{get_settings().opensearch_index_prefix}:search:pending"
 
 
+def reindex_lock_key() -> str:
+    """Set while a full rebuild runs, so only one runs at a time (TTL guards a crashed worker)."""
+    return f"{get_settings().opensearch_index_prefix}:search:reindex"
+
+
+REINDEX_LOCK_TTL = 3600
+
+
 def flush_flag_key() -> str:
     return f"{get_settings().opensearch_index_prefix}:search:flush-scheduled"
 

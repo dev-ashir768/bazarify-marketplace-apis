@@ -5,6 +5,7 @@
   (zero downtime), replays products changed during the rebuild, and drops old indices.
 """
 
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -154,6 +155,7 @@ async def index_status(session: AsyncSession, client: AsyncOpenSearch) -> dict[s
         docs = (await client.count(index=name))["count"] if name else 0
     except Exception as exc:  # report, don't raise: this is a status endpoint
         return {"available": False, "error": f"{type(exc).__name__}", "db_searchable_products": db_count}
+    index_version = _version_of(name)
     return {
         "available": True,
         "cluster_status": health.get("status"),
@@ -163,4 +165,13 @@ async def index_status(session: AsyncSession, client: AsyncOpenSearch) -> dict[s
         "db_searchable_products": db_count,
         "in_sync": docs == db_count,
         "mapping_version": MAPPING_VERSION,
+        "index_mapping_version": index_version,
+        # The code expects a newer index layout: only a full rebuild applies it.
+        "outdated": index_version != MAPPING_VERSION,
     }
+
+
+def _version_of(index: str | None) -> int | None:
+    """`bazarify-products-v5-2026...` -> 5."""
+    m = re.search(r"-v(\d+)-\d+$", index or "")
+    return int(m.group(1)) if m else None

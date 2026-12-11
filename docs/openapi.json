@@ -6998,6 +6998,99 @@
         "title": "SearchResponse",
         "type": "object"
       },
+      "SearchStatus": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "cluster_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cluster Status"
+          },
+          "db_searchable_products": {
+            "default": 0,
+            "title": "Db Searchable Products",
+            "type": "integer"
+          },
+          "documents": {
+            "default": 0,
+            "title": "Documents",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "in_sync": {
+            "default": false,
+            "title": "In Sync",
+            "type": "boolean"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index"
+          },
+          "index_mapping_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Mapping Version"
+          },
+          "mapping_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mapping Version"
+          },
+          "outdated": {
+            "default": false,
+            "title": "Outdated",
+            "type": "boolean"
+          },
+          "rebuilding": {
+            "default": false,
+            "title": "Rebuilding",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "SearchStatus",
+        "type": "object"
+      },
       "SourceOut": {
         "properties": {
           "adapter_key": {
@@ -13336,7 +13429,7 @@
     },
     "/api/v1/admin/search/reindex": {
       "post": {
-        "description": "Full rebuild into a new index with an atomic alias swap (no search downtime).",
+        "description": "Full rebuild into a new index with an atomic alias swap (no search downtime).\nOne at a time: 409 while a rebuild is queued or running.",
         "operationId": "reindex_api_v1_admin_search_reindex_post",
         "responses": {
           "202": {
@@ -13383,9 +13476,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Search Status Api V1 Admin Search Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SearchStatus"
                 }
               }
             },

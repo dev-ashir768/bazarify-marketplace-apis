@@ -10,7 +10,7 @@ from app.modules.ranking.engine import RankingEngine
 from app.modules.search.client import new_client
 from app.modules.search.indexer import index_products, reindex_all
 from app.workers.celery_app import celery_app
-from app.workers.dispatch import flush_flag_key, pending_key, sync_redis
+from app.workers.dispatch import flush_flag_key, pending_key, reindex_lock_key, sync_redis
 
 PREFIX = "app.modules.search.tasks."
 FLUSH_BATCH = 500
@@ -67,5 +67,8 @@ def reindex_all_task() -> dict[str, Any]:
     async def _go(s: Any, client: Any) -> dict[str, Any]:
         return await reindex_all(s, client)
 
-    result: dict[str, Any] = _run(_go)
+    try:
+        result: dict[str, Any] = _run(_go)
+    finally:
+        sync_redis().delete(reindex_lock_key())
     return result

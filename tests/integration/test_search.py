@@ -157,10 +157,22 @@ async def test_search_api(client: AsyncClient, admin_headers: dict[str, str], ca
     pid = catalog["products"][1].id
     assert (await client.get(f"{API}/products/{pid}")).status_code == 200
 
+    from app.workers.dispatch import reindex_lock_key, sync_redis
+
+    sync_redis().delete(reindex_lock_key())
     st = await client.get(f"{API}/admin/search/status", headers=admin_headers)
-    assert st.status_code == 200 and st.json()["available"] is True
-    rx = await client.post(f"{API}/admin/search/reindex", headers=admin_headers)
-    assert rx.status_code == 202
+    body = st.json()
+    assert st.status_code == 200 and body["available"] is True and body["rebuilding"] is False
+    assert body["index_mapping_version"] == body["mapping_version"] and body["outdated"] is False
+    try:
+        rx = await client.post(f"{API}/admin/search/reindex", headers=admin_headers)
+        assert rx.status_code == 202
+        # One rebuild at a time.
+        assert (await client.post(f"{API}/admin/search/reindex", headers=admin_headers)).status_code == 409
+        st = await client.get(f"{API}/admin/search/status", headers=admin_headers)
+        assert st.json()["rebuilding"] is True
+    finally:
+        sync_redis().delete(reindex_lock_key())
 
 
 async def test_indexing_is_batched_and_debounced(sent_tasks: list[Any]) -> None:
