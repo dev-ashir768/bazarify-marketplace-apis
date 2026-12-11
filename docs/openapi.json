@@ -1,6 +1,119 @@
 {
   "components": {
     "schemas": {
+      "AdminBannerOut": {
+        "properties": {
+          "alt_text": {
+            "title": "Alt Text",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "link_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Url"
+          },
+          "live": {
+            "title": "Live",
+            "type": "boolean"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/BannerPlacement"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "sort_order": {
+            "title": "Sort Order",
+            "type": "integer"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "alt_text",
+          "link_url",
+          "image_url",
+          "width",
+          "height",
+          "title",
+          "placement",
+          "sort_order",
+          "is_active",
+          "starts_at",
+          "ends_at",
+          "size_bytes",
+          "live",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AdminBannerOut",
+        "type": "object"
+      },
       "AdminOrderListItem": {
         "properties": {
           "city": {
@@ -1301,6 +1414,252 @@
           "size_bytes"
         ],
         "title": "BackupOut",
+        "type": "object"
+      },
+      "BannerOut": {
+        "description": "Public shape: only what the storefront needs.",
+        "properties": {
+          "alt_text": {
+            "title": "Alt Text",
+            "type": "string"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          },
+          "link_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Url"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "alt_text",
+          "link_url",
+          "image_url",
+          "width",
+          "height"
+        ],
+        "title": "BannerOut",
+        "type": "object"
+      },
+      "BannerPlacement": {
+        "enum": [
+          "hero",
+          "side_top",
+          "side_bottom"
+        ],
+        "title": "BannerPlacement",
+        "type": "string"
+      },
+      "BannerUpdate": {
+        "properties": {
+          "alt_text": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alt Text"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "link_url": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Url"
+          },
+          "placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BannerPlacement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sort_order": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort Order"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "BannerUpdate",
+        "type": "object"
+      },
+      "Body_create_banner_api_v1_admin_banners_post": {
+        "properties": {
+          "alt_text": {
+            "title": "Alt Text",
+            "type": "string"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "JPEG, PNG or WebP; re-encoded to WebP",
+            "title": "File",
+            "type": "string"
+          },
+          "is_active": {
+            "default": true,
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "link_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Url"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/BannerPlacement"
+          },
+          "sort_order": {
+            "default": 0,
+            "title": "Sort Order",
+            "type": "integer"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "title",
+          "alt_text",
+          "placement"
+        ],
+        "title": "Body_create_banner_api_v1_admin_banners_post",
+        "type": "object"
+      },
+      "Body_replace_banner_image_api_v1_admin_banners__banner_id__image_put": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_replace_banner_image_api_v1_admin_banners__banner_id__image_put",
         "type": "object"
       },
       "Body_upload_review_image_api_v1_reviews__review_id__images_post": {
@@ -7047,6 +7406,38 @@
         "title": "StoreUpdate",
         "type": "object"
       },
+      "StorefrontBanners": {
+        "properties": {
+          "hero": {
+            "items": {
+              "$ref": "#/components/schemas/BannerOut"
+            },
+            "title": "Hero",
+            "type": "array"
+          },
+          "side_bottom": {
+            "items": {
+              "$ref": "#/components/schemas/BannerOut"
+            },
+            "title": "Side Bottom",
+            "type": "array"
+          },
+          "side_top": {
+            "items": {
+              "$ref": "#/components/schemas/BannerOut"
+            },
+            "title": "Side Top",
+            "type": "array"
+          }
+        },
+        "required": [
+          "hero",
+          "side_top",
+          "side_bottom"
+        ],
+        "title": "StorefrontBanners",
+        "type": "object"
+      },
       "StoresIn": {
         "properties": {
           "store_ids": {
@@ -8965,6 +9356,313 @@
         "summary": "Create Download Link",
         "tags": [
           "admin: backups"
+        ]
+      }
+    },
+    "/api/v1/admin/banners": {
+      "get": {
+        "operationId": "list_banners_api_v1_admin_banners_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "placement",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/BannerPlacement"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Placement"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminBannerOut"
+                  },
+                  "title": "Response List Banners Api V1 Admin Banners Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Banners",
+        "tags": [
+          "admin: banners"
+        ]
+      },
+      "post": {
+        "operationId": "create_banner_api_v1_admin_banners_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_banner_api_v1_admin_banners_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBannerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Banner",
+        "tags": [
+          "admin: banners"
+        ]
+      }
+    },
+    "/api/v1/admin/banners/{banner_id}": {
+      "delete": {
+        "operationId": "delete_banner_api_v1_admin_banners__banner_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "banner_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Banner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Banner",
+        "tags": [
+          "admin: banners"
+        ]
+      },
+      "patch": {
+        "operationId": "update_banner_api_v1_admin_banners__banner_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "banner_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Banner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BannerUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBannerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Banner",
+        "tags": [
+          "admin: banners"
+        ]
+      }
+    },
+    "/api/v1/admin/banners/{banner_id}/image": {
+      "put": {
+        "operationId": "replace_banner_image_api_v1_admin_banners__banner_id__image_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "banner_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Banner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_replace_banner_image_api_v1_admin_banners__banner_id__image_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBannerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace Banner Image",
+        "tags": [
+          "admin: banners"
         ]
       }
     },
@@ -14849,6 +15547,84 @@
         "summary": "Download Backup",
         "tags": [
           "backups"
+        ]
+      }
+    },
+    "/api/v1/banners": {
+      "get": {
+        "description": "Active banners inside their schedule, grouped by placement and ordered.",
+        "operationId": "storefront_banners_api_v1_banners_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorefrontBanners"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "summary": "Storefront Banners",
+        "tags": [
+          "banners"
+        ]
+      }
+    },
+    "/api/v1/banners/images/{banner_id}": {
+      "get": {
+        "operationId": "banner_image_api_v1_banners_images__banner_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "banner_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Banner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "summary": "Banner Image",
+        "tags": [
+          "banners"
         ]
       }
     },

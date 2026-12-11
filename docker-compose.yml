@@ -8,8 +8,7 @@ x-app: &app
     OPENSEARCH_URL: http://opensearch:9200
     PUBLIC_API_URL: https://${API_DOMAIN:-api.bazarify.app}
     BACKUPS_DIR: /backups
-  # image-cache: disposable cache. review-images: customer uploads (back these up).
-  volumes: [image-cache:/data/image-cache, review-images:/data/review-images]
+  volumes: [image-cache:/data/image-cache, review-images:/data/review-images, banner-images:/data/banner-images]
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
@@ -22,10 +21,10 @@ services:
     restart: "no"
   api:
     <<: *app
-    # + backups: admins list them, request one now, and download a zip via a one-time link.
     volumes:
       - image-cache:/data/image-cache
       - review-images:/data/review-images
+      - banner-images:/data/banner-images
       - ${BACKUP_DIR:-backups}:/backups
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -108,6 +107,7 @@ volumes:
   osdata:
   image-cache:
   review-images:
+  banner-images:
   backups:
   letsencrypt:
   certbot-www:

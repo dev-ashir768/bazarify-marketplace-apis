@@ -89,6 +89,10 @@ class Settings(BaseSettings):
     reviews_image_max_mb: int = 8
     review_images_dir: str = "./var/review-images"  # persistent (user content, not a cache)
 
+    # Home page banners uploaded from the portal (persistent, back these up).
+    banner_images_dir: str = "./var/banner-images"
+    banner_image_max_mb: int = 10
+
     # Images (SRS 8). These are defaults; admins override the tunables at runtime
     # (see app/modules/images/settings.py). Infrastructure-only values stay env-only.
     image_cache_dir: str = "./var/image-cache"

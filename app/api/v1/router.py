@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.admin import access as admin_access
 from app.api.v1.admin import analytics as admin_analytics
 from app.api.v1.admin import backups as admin_backups
+from app.api.v1.admin import banners as admin_banners
 from app.api.v1.admin import catalog as admin_catalog
 from app.api.v1.admin import images as admin_images
 from app.api.v1.admin import menus as admin_menus
@@ -16,6 +17,7 @@ from app.api.v1.admin import stores as admin_stores
 from app.api.v1.admin import system as admin_system
 from app.api.v1.public import (
     auth,
+    banners,
     media,
     orders,
     products,
@@ -38,6 +40,7 @@ api_router.include_router(tracking.router)
 api_router.include_router(recommendations.router)
 api_router.include_router(orders.router)
 api_router.include_router(stores.router)
+api_router.include_router(banners.router)
 api_router.include_router(admin_providers.router)
 api_router.include_router(admin_catalog.router)
 api_router.include_router(admin_images.router)
@@ -53,3 +56,4 @@ api_router.include_router(admin_backups.admin_router)
 api_router.include_router(admin_backups.public_router)
 api_router.include_router(admin_orders.router)
 api_router.include_router(admin_stores.router)
+api_router.include_router(admin_banners.router)

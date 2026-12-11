@@ -43,7 +43,12 @@ def _status(pct: float) -> str:
 def disk_usage() -> list[DiskUsage]:
     """One entry per distinct filesystem among the paths the app writes to."""
     s = get_settings()
-    paths = {"root": "/", "image_cache": s.image_cache_dir, "review_images": s.review_images_dir}
+    paths = {
+        "root": "/",
+        "image_cache": s.image_cache_dir,
+        "review_images": s.review_images_dir,
+        "banner_images": s.banner_images_dir,
+    }
     seen: set[int] = set()
     out: list[DiskUsage] = []
     for name, path in paths.items():

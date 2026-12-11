@@ -9,14 +9,14 @@ COPY . .
 RUN uv sync --frozen --no-dev
 
 FROM python:3.12-slim
-RUN useradd --system --uid 1001 --create-home app && mkdir -p /data/image-cache /data/review-images \
-    && chown app /data/image-cache /data/review-images
+RUN useradd --system --uid 1001 --create-home app && mkdir -p /data/image-cache /data/review-images /data/banner-images \
+    && chown app /data/image-cache /data/review-images /data/banner-images
 WORKDIR /app
 COPY --from=builder --chown=app /app /app
 # Gunicorn reads WEB_CONCURRENCY: workers ~= CPU cores of the VPS (each is one Python process).
 ENV WEB_CONCURRENCY=4
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 IMAGE_CACHE_DIR=/data/image-cache \
-    REVIEW_IMAGES_DIR=/data/review-images
+    REVIEW_IMAGES_DIR=/data/review-images BANNER_IMAGES_DIR=/data/banner-images
 USER app
 EXPOSE 8000
 # --forwarded-allow-ips: the API is only reachable through nginx on the internal Docker network,
