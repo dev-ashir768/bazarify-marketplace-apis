@@ -4,24 +4,26 @@ enabled for it. Vendors are discovered and imported through the vendor directory
 
 Field mapping (checked against the live API, 2026-12):
   id               -> external_id (SKUs repeat within a vendor, ids don't)
-  product_name     -> title
+  product_name     -> title; description (HTML) -> plain text
   price            -> selling price; compare_at_price -> "was" price when higher
   on_sale=Y + 0 < sale_price < price -> sale_price is the selling price, price the "was" price
   sku_code         -> sku
   product_weight   -> kg -> grams (0 = unknown)
   image (filename) -> https://oms.getorio.com/uploads/<acno>/<image>
   customer_platform_id -> store
+  inventory[]      -> stock + warehouse locations (kept on the offer)
+  variations[]     -> one variant each (variation_id, sku, price, attribute_label, inventory);
+                      for a variable product the outer price/sku/inventory are ignored
 
-Not provided by Orio yet: stock quantity, variants (a "variable" product arrives as one row),
-category, brand, description, extra images, order status/lookup/cancel. Products are treated as
-in stock while listed.
+Not provided by Orio yet: category, brand, extra images, order status/lookup/cancel.
 
 Orders (POST create_order, COD): switched on by ORIO_ORDERS_ENABLED. Our city -> OMS
-destination_city_id comes from Orio's cities API (orio/cities.py). Each line's location_id and
-variation_id come from productdetail.php at order time. Orio has no status API, so admins update
-order status by hand.
+destination_city_id comes from Orio's cities API (orio/cities.py). variation_id is the
+variant's external id and location_id comes from the offer's synced locations, so placing an
+order calls nothing but create_order. Orio has no status API, so admins update order status.
 """
 
+import html
 import re
 from collections.abc import AsyncIterator
 from decimal import Decimal, InvalidOperation
@@ -44,6 +46,7 @@ from app.modules.providers.normalized import (
     NormalizedProduct,
     NormalizedStore,
     NormalizedVariant,
+    StockLocation,
     StockStatus,
 )
 from app.modules.providers.order_contract import (
@@ -96,16 +99,52 @@ def prices(p: dict[str, Any]) -> tuple[Decimal | None, Decimal | None]:
     return price, compare if (compare and price and compare > price) else None
 
 
-def pick_variation(variations: list[dict[str, Any]], line: OrderLine) -> dict[str, Any] | None:
-    """The ordered variation: by our variant id, the only one, or a unique SKU match."""
-    if line.external_variant_id:
-        return next((v for v in variations if str(v["variation_id"]) == line.external_variant_id), None)
-    if len(variations) == 1:
-        return variations[0]
-    by_sku = [
-        v for v in variations if line.provider_sku and str(v.get("sku_code") or "") == line.provider_sku
-    ]
-    return by_sku[0] if len(by_sku) == 1 else None
+def locations(inventory: Any) -> list[StockLocation]:
+    out = []
+    for r in inventory if isinstance(inventory, list) else []:
+        if not isinstance(r, dict) or not isinstance(r.get("location_id"), int):
+            continue
+        try:
+            qty: int | None = int(str(r.get("quantity")))
+        except (TypeError, ValueError):
+            qty = None
+        out.append(
+            StockLocation(
+                location_id=r["location_id"],
+                name=str(r.get("location_name") or "")[:200] or None,
+                quantity=qty,
+                is_default=str(r.get("default")) == "1",
+            )
+        )
+    return out
+
+
+def stock(inventory: Any, policy: Any) -> dict[str, Any]:
+    """Stock fields for a variant from Orio's inventory rows.
+
+    No location -> out of stock (an order needs a warehouse). inventory_policy 1 (keep selling)
+    or a negative quantity (not tracked) -> in stock, quantity unknown. Else the sum.
+    """
+    locs = locations(inventory)
+    if not locs:
+        return {"locations": [], "stock_status": StockStatus.OUT_OF_STOCK}
+    if str(policy) == "1" or any(loc.quantity is None or loc.quantity < 0 for loc in locs):
+        return {"locations": locs, "stock_status": StockStatus.IN_STOCK}
+    return {"locations": locs, "stock_quantity": sum(loc.quantity or 0 for loc in locs)}
+
+
+_TAG = re.compile(r"<[^>]+>")
+_BREAK = re.compile(r"<\s*(br|/p|/li|/h[1-6]|/div)\s*/?>", re.I)
+
+
+def html_to_text(value: Any) -> str | None:
+    """Orio descriptions are HTML, often entity-escaped: plain text with paragraph breaks."""
+    text = html.unescape(str(value or ""))
+    text = _BREAK.sub("\n", text)
+    text = html.unescape(_TAG.sub("", text))
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    out = "\n".join(line for line in lines if line)
+    return out[:10000] or None
 
 
 def pick_location(inventory: list[Any], quantity: int) -> int | None:
@@ -114,13 +153,13 @@ def pick_location(inventory: list[Any], quantity: int) -> int | None:
     rows = [r for r in inventory if isinstance(r, dict) and isinstance(r.get("location_id"), int)]
     if not rows:
         return None
-    rows.sort(key=lambda r: str(r.get("default")) != "1")  # default first
+    rows.sort(key=lambda r: not (r.get("is_default") or str(r.get("default")) == "1"))  # default first
 
     def enough(r: dict[str, Any]) -> bool:
         try:
             q = int(str(r.get("quantity")))
         except (TypeError, ValueError):
-            return False
+            return True  # not tracked
         return q < 0 or q >= quantity
 
     return int(next((r for r in rows if enough(r)), rows[0])["location_id"])
@@ -181,31 +220,63 @@ class OrioAdapter(ProviderAdapter):
         return f"{self.config.image_base_url.rstrip('/')}/{quote(self.config.acno)}/{quote(name)}"
 
     def normalize(self, external_id: str, payload: dict[str, Any]) -> NormalizedProduct:
-        price, compare = prices(payload)
-        if price is None:
-            raise ValueError("no price")
         title = " ".join(str(payload.get("product_name") or "").split())
         if not title:
             raise ValueError("no title")
         weight = _money(payload.get("product_weight"))
         image = self.image_url(str(payload.get("image") or ""))
-        attributes = {"orio_type": str(payload.get("type") or "simple")}
-        return NormalizedProduct(
-            external_id=external_id,
-            title=title[:300],
-            weight_grams=int(weight * 1000) if weight else None,
-            image_urls=[image] if image else [],  # validated to HttpUrl
-            store_external_id=str(payload["_store_id"]) if payload.get("_store_id") is not None else None,
-            attributes=attributes,
-            variants=[
+        variations = [
+            v for v in payload.get("variations") or [] if isinstance(v, dict) and v.get("variation_id")
+        ]
+        if variations:  # variable product: every variation is a variant; the outer row is ignored
+            variants = [self._variation(v, payload) for v in variations]
+            variants = [v for v in variants if v is not None]
+        else:
+            price, compare = prices(payload)
+            variants = [] if price is None else [
                 NormalizedVariant(
                     sku=str(payload.get("sku_code") or "")[:100] or None,
                     price=price,
                     compare_at_price=compare,
                     currency="PKR",
-                    stock_status=StockStatus.IN_STOCK,  # listed = sellable; Orio sends no quantity
+                    **stock(payload.get("inventory"), payload.get("inventory_policy")),
                 )
-            ],
+            ]  # fmt: skip
+        if not variants:
+            raise ValueError("no price")
+        return NormalizedProduct(
+            external_id=external_id,
+            title=title[:300],
+            description=html_to_text(payload.get("description")),
+            weight_grams=int(weight * 1000) if weight else None,
+            image_urls=[image] if image else [],  # validated to HttpUrl
+            store_external_id=str(payload["_store_id"]) if payload.get("_store_id") is not None else None,
+            attributes={"orio_type": str(payload.get("type") or "simple")},
+            variants=variants,
+        )
+
+    def _variation(self, v: dict[str, Any], product: dict[str, Any]) -> NormalizedVariant | None:
+        price, compare = prices(
+            {
+                "price": v.get("price"),
+                "sale_price": v.get("sale_price"),
+                "on_sale": product.get("on_sale"),
+                "compare_at_price": product.get("compare_at_price"),
+            }
+        )
+        if price is None:
+            return None
+        values = [str(x).strip() for x in v.get("attribute_values") or [] if str(x).strip()]
+        label = str(v.get("attribute_label") or " / ".join(values)).strip()
+        return NormalizedVariant(
+            external_variant_id=str(v["variation_id"]),
+            sku=str(v.get("sku_code") or "")[:100] or None,
+            title=label[:300] or None,
+            options={"Variant": label[:100]} if label else {},
+            price=price,
+            compare_at_price=compare,
+            currency="PKR",
+            **stock(v.get("inventory"), v.get("inventory_policy")),
         )
 
     async def list_stores(self) -> list[NormalizedStore]:
@@ -225,33 +296,21 @@ class OrioAdapter(ProviderAdapter):
             )
         return found
 
-    async def resolve_line(self, line: OrderLine) -> dict[str, int]:
-        """product_id + variation_id + location_id for one line, from Orio's product detail."""
+    def resolve_line(self, line: OrderLine) -> dict[str, int]:
+        """product_id + variation_id + location_id from our synced data (no Orio call)."""
         try:
             product_id = int(line.external_product_id)
+            variation_id = int(line.external_variant_id or 0)
         except ValueError as exc:
             raise VendorOrderError(
-                f"Not an Orio product id: {line.external_product_id}", retryable=False
+                f"Not an Orio product/variation id: {line.external_product_id}/{line.external_variant_id}",
+                retryable=False,
             ) from exc
-        try:
-            detail = await self.client.product_detail(self.config.acno, product_id)
-        except OrioError as exc:  # nothing sent to create_order yet
-            raise VendorOrderError(str(exc), retryable=exc.transient) from exc
-        variation_id, inventory = 0, detail.get("default_inventory") or []
-        variations = [
-            v for v in detail.get("variations") or [] if isinstance(v, dict) and v.get("variation_id")
-        ]
-        if variations:
-            v = pick_variation(variations, line)
-            if v is None:
-                raise VendorOrderError(
-                    f"Orio product {product_id} has {len(variations)} variations; can't tell which one",
-                    retryable=False,
-                )
-            variation_id, inventory = int(v["variation_id"]), v.get("inventory") or inventory
-        location = pick_location(inventory, line.quantity)
+        location = pick_location(line.locations, line.quantity)
         if location is None:
-            raise VendorOrderError(f"Orio product {product_id} has no inventory location", retryable=False)
+            raise VendorOrderError(
+                f"Orio product {product_id} has no warehouse location in the last sync", retryable=False
+            )
         return {
             "product_id": product_id,
             "variation_id": variation_id,
@@ -286,7 +345,7 @@ class OrioAdapter(ProviderAdapter):
 
     async def place_order(self, request: VendorOrderRequest) -> VendorOrderResult:
         city_id = await self.resolve_city(request.customer.city)
-        lines = [await self.resolve_line(line) for line in request.lines]
+        lines = [self.resolve_line(line) for line in request.lines]
         order = self.order_payload(request, city_id, lines)
         try:
             row = await self.client.create_order(order)

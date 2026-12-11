@@ -20,12 +20,6 @@ class _ORM(BaseModel):
         return cls.model_validate({**data, **extra})
 
 
-class BrandOut(_ORM):
-    id: uuid.UUID
-    name: str
-    slug: str
-
-
 class CategoryOut(_ORM):
     id: uuid.UUID
     parent_id: uuid.UUID | None
@@ -38,7 +32,6 @@ class ProductListItem(_ORM):
     id: uuid.UUID
     slug: str
     title: str
-    brand: BrandOut | None = None
     category: CategoryOut | None = None
     min_price: Decimal | None
     max_price: Decimal | None
@@ -128,7 +121,6 @@ class ProductAdminUpdate(BaseModel):
 
     title: str | None = Field(default=None, min_length=1, max_length=300)
     description: str | None = None
-    brand_id: uuid.UUID | None = None
     category_id: uuid.UUID | None = None
     attributes: dict[str, str] | None = None
     specifications: dict[str, str] | None = None

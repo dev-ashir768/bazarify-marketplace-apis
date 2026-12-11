@@ -965,6 +965,11 @@
             "title": "Name",
             "type": "string"
           },
+          "own_brand": {
+            "default": true,
+            "title": "Own Brand",
+            "type": "boolean"
+          },
           "provider_id": {
             "anyOf": [
               {
@@ -7489,6 +7494,17 @@
               }
             ],
             "title": "Name"
+          },
+          "own_brand": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Brand"
           }
         },
         "title": "StoreUpdate",

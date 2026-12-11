@@ -53,16 +53,8 @@ class MatchStatus(enum.StrEnum):
 
 # Product fields an admin can override. Once overridden, sync never touches them again.
 LOCKABLE_FIELDS = frozenset(
-    {"title", "description", "brand_id", "category_id", "attributes", "specifications", "weight_grams"}
+    {"title", "description", "category_id", "attributes", "specifications", "weight_grams"}
 )
-
-
-class Brand(TimestampMixin, Base):
-    __tablename__ = "brands"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    name: Mapped[str] = mapped_column(String(150))
-    slug: Mapped[str] = mapped_column(String(160), unique=True)
 
 
 class Category(TimestampMixin, Base):
@@ -93,9 +85,6 @@ class Product(TimestampMixin, Base):
     slug: Mapped[str] = mapped_column(String(320), unique=True)
     title: Mapped[str] = mapped_column(String(300))
     description: Mapped[str | None] = mapped_column(Text)
-    brand_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("brands.id", ondelete="SET NULL"), index=True
-    )
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("categories.id", ondelete="SET NULL"), index=True
     )
@@ -173,6 +162,8 @@ class ProductOffer(TimestampMixin, Base):
 
     # Provider image URLs as last seen (Phase 4 turns these into product_images).
     image_urls: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    # Vendor warehouses for this offer: [{location_id, name, quantity, is_default}] (Orio).
+    locations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
 
     price_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     inventory_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

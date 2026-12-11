@@ -10,7 +10,7 @@ For every raw product whose payload or presence changed since it was last normal
       new, matched >= review threshold -> new product + pending MatchCandidate for admin
       new, no match       -> new product
 
-Content (title, description, brand, ...) is only written by the product's content provider and
+Content (title, description, category, ...) is only written by the product's content provider and
 never for fields an admin has locked. Batches run under one global advisory lock so concurrent
 normalizers can't create the same new product twice.
 """
@@ -256,16 +256,14 @@ class _Batch:
         )
         subject = MatchSubject(
             title=_variant_title(norm.title, nv),
-            brand=norm.brand,
             sku=nv.sku,
             barcode=nv.barcode,
             options=nv.options,
         )
         best: _Match | None = None
-        for variant, product, brand_name in rows:
+        for variant, product in rows:
             cand = MatchSubject(
                 title=_variant_title(product.title, variant),
-                brand=brand_name,
                 sku=variant.sku,
                 barcode=variant.barcode,
                 options=variant.options,
@@ -290,16 +288,14 @@ class _Batch:
 
     async def _apply_content(self, product: Product, norm: NormalizedProduct) -> None:
         locked = set(product.locked_fields or [])
-        brand = await self.repo.get_or_create_brand(norm.brand) if norm.brand else None
+        store = await self.stores.get(norm.store_external_id)
         category = await self.repo.get_or_create_category_path(norm.category_path)
         category_id = category.id if category else None
-        if category_id is None:  # vendor sent none: the store's default category
-            store = await self.stores.get(norm.store_external_id)
-            category_id = store.default_category_id if store else None
+        if category_id is None and store:  # vendor sent none: the store's default category
+            category_id = store.default_category_id
         values: dict[str, Any] = {
             "title": norm.title,
             "description": norm.description,
-            "brand_id": brand.id if brand else None,
             "category_id": category_id,
             "attributes": norm.attributes,
             "specifications": norm.specifications,
@@ -325,6 +321,7 @@ class _Batch:
             store_external_id=norm.store_external_id,
             store_id=None,
             image_urls=[str(u) for u in norm.image_urls],
+            locations=[loc.model_dump() for loc in nv.locations],
             is_active=True,
             last_synced_at=self.now,
         )
@@ -346,6 +343,7 @@ class _Batch:
         offer.store_external_id = norm.store_external_id
         await self._apply_store(offer)
         offer.image_urls = [str(u) for u in norm.image_urls]
+        offer.locations = [loc.model_dump() for loc in nv.locations]
         offer.last_synced_at = self.now
         record_history(self.s, offer, price=price, stock=stock or reactivated)
         if price or stock or reactivated:

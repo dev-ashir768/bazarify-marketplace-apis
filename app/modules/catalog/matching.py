@@ -3,9 +3,9 @@
 Signals, strongest first:
   barcode (GTIN/EAN) equal          -> 0.99
   barcode both present but different -> treated as a different product (score capped)
-  brand + SKU equal                  -> 0.92
   conflicting variant options        -> 0 (e.g. size M vs size L)
-  brand equal + title similarity     -> up to 0.85
+  SKU equal + title similarity       -> 0.60 - 0.92 (SKUs collide across vendors, so the
+                                        title must agree too before it auto-attaches)
   title similarity alone             -> up to 0.60
 
 The caller compares the result with configurable thresholds:
@@ -24,7 +24,6 @@ from app.core.text import normalize_code, slugify
 @dataclass(frozen=True, slots=True)
 class MatchSubject:
     title: str
-    brand: str | None = None
     sku: str | None = None
     barcode: str | None = None
     options: dict[str, str] = field(default_factory=dict)
@@ -63,23 +62,12 @@ def score(subject: MatchSubject, candidate: MatchSubject) -> MatchScore:
             return MatchScore(0.99, {"barcode": "equal"})
         reasons["barcode"] = "different"
 
-    brand_a = slugify(subject.brand) if subject.brand else None
-    brand_b = slugify(candidate.brand) if candidate.brand else None
-    same_brand = bool(brand_a and brand_a == brand_b)
-    if brand_a and brand_b:
-        reasons["brand"] = "equal" if same_brand else "different"
-
     sku_a, sku_b = normalize_code(subject.sku), normalize_code(candidate.sku)
-    if same_brand and sku_a and sku_a == sku_b and "barcode" not in reasons:
-        reasons["sku"] = "equal"
-        return MatchScore(0.92, reasons)
-
     sim = title_similarity(subject.title, candidate.title)
     reasons["title_similarity"] = round(sim, 3)
-    if same_brand:
-        confidence = 0.85 * sim
-    elif brand_a and brand_b:
-        confidence = 0.3 * sim  # different brands: almost certainly different products
+    if sku_a and sku_a == sku_b and "barcode" not in reasons:
+        reasons["sku"] = "equal"
+        confidence = 0.6 + 0.32 * sim
     else:
         confidence = 0.6 * sim
     if reasons.get("barcode") == "different":

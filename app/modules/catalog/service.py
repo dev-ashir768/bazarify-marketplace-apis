@@ -7,7 +7,6 @@ from sqlalchemy import String, delete, func, select
 from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.modules.catalog.models import (
     LOCKABLE_FIELDS,
-    Brand,
     Category,
     MatchCandidate,
     MatchStatus,
@@ -20,7 +19,6 @@ from app.modules.catalog.repository import CatalogRepository, ProductSort
 from app.modules.catalog.schemas import (
     AdminProductDetail,
     AdminProductItem,
-    BrandOut,
     CategoryOut,
     MatchCandidateDetail,
     MatchCandidateOut,
@@ -61,13 +59,7 @@ class CatalogService:
             return []
         s = self.repo.session
         ids = [p.id for p in products]
-        brand_ids = {p.brand_id for p in products if p.brand_id}
         cat_ids = {p.category_id for p in products if p.category_id}
-        brands = (
-            {b.id: b for b in await s.scalars(select(Brand).where(Brand.id.in_(brand_ids)))}
-            if brand_ids
-            else {}
-        )
         cats = (
             {c.id: c for c in await s.scalars(select(Category).where(Category.id.in_(cat_ids)))}
             if cat_ids
@@ -105,12 +97,10 @@ class CatalogService:
                 else fallback.get(p.id)
             )
             rating = ratings.get(p.id)
-            brand = brands.get(p.brand_id) if p.brand_id else None
             cat = cats.get(p.category_id) if p.category_id else None
             out.append(
                 cls.model_validate(p).model_copy(
                     update={
-                        "brand": BrandOut.model_validate(brand) if brand else None,
                         "category": CategoryOut.model_validate(cat) if cat else None,
                         "image_url": image_url,
                         "image": primary,
@@ -147,7 +137,6 @@ class CatalogService:
         *,
         q: str | None,
         category: str | None,
-        brand: str | None,
         min_price: Decimal | None,
         max_price: Decimal | None,
         in_stock: bool | None,
@@ -159,7 +148,6 @@ class CatalogService:
             statuses=PUBLIC_STATUSES,
             q=q,
             category_path=category,
-            brand_slug=brand,
             min_price=min_price,
             max_price=max_price,
             in_stock=in_stock,
@@ -243,8 +231,6 @@ class CatalogService:
         unknown = set(data.unlock_fields) - LOCKABLE_FIELDS
         if unknown:
             raise AppError(f"Unknown fields: {sorted(unknown)}")
-        if data.brand_id and not await self.repo.get_brand(data.brand_id):
-            raise AppError("Brand not found")
         if data.category_id and not await self.repo.get_category(data.category_id):
             raise AppError("Category not found")
 
@@ -369,9 +355,6 @@ class CatalogService:
         if c.status != MatchStatus.PENDING:
             raise ConflictError(f"Candidate already {c.status.value}")
         return c
-
-    async def brands(self) -> Sequence[BrandOut]:
-        return [BrandOut.model_validate(b) for b in await self.repo.list_brands()]
 
     async def categories(self) -> Sequence[CategoryOut]:
         return [CategoryOut.model_validate(c) for c in await self.repo.list_categories()]

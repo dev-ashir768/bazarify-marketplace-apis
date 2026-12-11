@@ -257,7 +257,7 @@ async def test_vendor_failures_retry_and_no_duplicates(
         vo = await s.get(VendorOrder, vid2)
         provider = await ProviderRepository(s).get(ok)
         adapter = await build_adapter(s, provider)
-        req = FulfilmentService(s)._request(vo, await s.get(Order, vo.order_id))
+        req = await FulfilmentService(s)._request(vo, await s.get(Order, vo.order_id))
         first = await adapter.place_order(req)  # the "lost" first attempt
         vo.submit_attempts = 1
         await s.commit()

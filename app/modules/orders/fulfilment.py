@@ -13,12 +13,14 @@ The customer-facing order status is always derived from its vendor parts.
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import Any
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.core.logging import get_logger
+from app.modules.catalog.models import ProductOffer
 from app.modules.orders.emails import queue_status_change
 from app.modules.orders.models import (
     Order,
@@ -157,7 +159,14 @@ class FulfilmentService:
             await self.s.flush()  # readers that reload the order must see the new status
             await queue_status_change(self.s, order, new)
 
-    def _request(self, vo: VendorOrder, order: Order) -> VendorOrderRequest:
+    async def _request(self, vo: VendorOrder, order: Order) -> VendorOrderRequest:
+        offer_ids = [i.offer_id for i in vo.items if i.offer_id]
+        locations: dict[uuid.UUID, list[dict[str, Any]]] = {}
+        if offer_ids:
+            rows = await self.s.execute(
+                select(ProductOffer.id, ProductOffer.locations).where(ProductOffer.id.in_(offer_ids))
+            )
+            locations = {oid: list(locs or []) for oid, locs in rows}
         return VendorOrderRequest(
             reference=vo.number,
             customer=OrderCustomer(
@@ -178,6 +187,7 @@ class FulfilmentService:
                     title=i.title,
                     quantity=i.quantity,
                     unit_price=i.unit_price,
+                    locations=locations.get(i.offer_id, []) if i.offer_id else [],
                 )
                 for i in vo.items
             ],
@@ -207,7 +217,7 @@ class FulfilmentService:
                         call=lambda: adapter.lookup_order(vo.number),
                     )  # fmt: skip
                 if result is None:
-                    req = self._request(vo, order)
+                    req = await self._request(vo, order)
                     result = await logged_call(
                         self.s, **log_ctx, operation="place", request=request_payload(req),
                         call=lambda: adapter.place_order(req),

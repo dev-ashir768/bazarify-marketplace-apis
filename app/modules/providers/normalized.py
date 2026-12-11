@@ -17,6 +17,15 @@ class StockStatus(enum.StrEnum):
     DISCONTINUED = "discontinued"
 
 
+class StockLocation(BaseModel):
+    """A vendor warehouse holding this variant (kept on the offer; used when placing orders)."""
+
+    location_id: int
+    name: str | None = Field(default=None, max_length=200)
+    quantity: int | None = None  # negative/None = not tracked
+    is_default: bool = False
+
+
 class NormalizedVariant(BaseModel):
     # Use "" when the provider has no variant concept (single-variant product).
     external_variant_id: str = ""
@@ -30,6 +39,7 @@ class NormalizedVariant(BaseModel):
     currency: str = Field(default="PKR", min_length=3, max_length=3)
     stock_quantity: int | None = Field(default=None, ge=0)
     stock_status: StockStatus | None = None  # derived from quantity when omitted
+    locations: list[StockLocation] = Field(default_factory=list)
 
     @field_validator("barcode", "sku")
     @classmethod

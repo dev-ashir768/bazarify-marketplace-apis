@@ -6,7 +6,7 @@ from typing import Any
 from httpx import AsyncClient
 from sqlalchemy import select
 
-from app.modules.catalog.models import Product, ProductOffer, ProductVariant
+from app.modules.catalog.models import Brand, Product, ProductOffer, ProductVariant
 from tests.integration.test_stores import _reconfigure, _setup, _stores
 
 API = "/api/v1/admin"
@@ -98,3 +98,35 @@ async def test_store_default_and_bulk(
     # Clearing the default leaves products uncategorized.
     await client.patch(f"{API}/stores/{s0.id}", headers=h, json={"default_category_id": None})
     assert all(p.category_id is None for p in (await _store_products(sessionmaker, s0.id)).values())
+
+
+async def test_store_name_is_brand(
+    sessionmaker: Any, client: AsyncClient, admin_headers: dict[str, str]
+) -> None:
+    h = admin_headers
+    pid, cfg = await _setup(sessionmaker, with_categories=False, with_brands=False)
+    s0 = (await _stores(sessionmaker, cfg["id_prefix"]))["0"]
+    products = await _store_products(sessionmaker, s0.id)
+    async with sessionmaker() as s:
+        brand = await s.scalar(select(Brand).where(Brand.id == next(iter(products.values())).brand_id))
+    assert brand and brand.name == s0.name  # set by sync
+    assert len({p.brand_id for p in products.values()}) == 1
+
+    # Rename the store: products follow, the emptied old brand disappears.
+    r = await client.patch(f"{API}/stores/{s0.id}", headers=h, json={"name": f"Zam Zam {cfg['id_prefix']}"})
+    assert r.status_code == 200 and r.json()["own_brand"] is True
+    async with sessionmaker() as s:
+        assert await s.get(Brand, brand.id) is None
+        new = {
+            (await s.get(Brand, p.brand_id)).name
+            for p in (await _store_products(sessionmaker, s0.id)).values()
+        }  # type: ignore[union-attr]
+    assert new == {f"Zam Zam {cfg['id_prefix']}"}
+
+    # A reseller: no store brand, and sync doesn't bring it back.
+    await client.patch(f"{API}/stores/{s0.id}", headers=h, json={"own_brand": False})
+    assert all(p.brand_id is None for p in (await _store_products(sessionmaker, s0.id)).values())
+    await _reconfigure(
+        sessionmaker, pid, {**cfg, "with_categories": False, "with_brands": False, "revision": 2}
+    )
+    assert all(p.brand_id is None for p in (await _store_products(sessionmaker, s0.id)).values())

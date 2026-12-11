@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.text import normalize_code, slugify
 from app.modules.catalog.models import (
-    Brand,
     Category,
     MatchCandidate,
     MatchStatus,
@@ -29,16 +28,7 @@ class CatalogRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    # Brands / categories -------------------------------------------------
-    async def get_or_create_brand(self, name: str) -> Brand:
-        slug = slugify(name)
-        await self.session.execute(
-            insert(Brand).values(id=uuid.uuid4(), name=name.strip(), slug=slug).on_conflict_do_nothing()
-        )
-        brand = await self.session.scalar(select(Brand).where(Brand.slug == slug))
-        assert brand is not None
-        return brand
-
+    # Categories -------------------------------------------------
     async def get_or_create_category_path(self, names: Sequence[str]) -> Category | None:
         parent: Category | None = None
         path = ""
@@ -58,14 +48,8 @@ class CatalogRepository:
             parent = await self.session.scalar(select(Category).where(Category.path == path))
         return parent
 
-    async def list_brands(self) -> Sequence[Brand]:
-        return (await self.session.scalars(select(Brand).order_by(Brand.name))).all()
-
     async def list_categories(self) -> Sequence[Category]:
         return (await self.session.scalars(select(Category).order_by(Category.path))).all()
-
-    async def get_brand(self, brand_id: uuid.UUID) -> Brand | None:
-        return await self.session.get(Brand, brand_id)
 
     async def get_category(self, category_id: uuid.UUID) -> Category | None:
         return await self.session.get(Category, category_id)
@@ -96,7 +80,6 @@ class CatalogRepository:
         statuses: Sequence[ProductStatus],
         q: str | None = None,
         category_path: str | None = None,
-        brand_slug: str | None = None,
         min_price: Decimal | None = None,
         max_price: Decimal | None = None,
         in_stock: bool | None = None,
@@ -115,8 +98,6 @@ class CatalogRepository:
             query = query.join(Category, Category.id == Product.category_id).where(
                 or_(Category.path == category_path, Category.path.startswith(f"{category_path}/"))
             )
-        if brand_slug:
-            query = query.join(Brand, Brand.id == Product.brand_id).where(Brand.slug == brand_slug)
         if min_price is not None:
             query = query.where(Product.max_price >= min_price)
         if max_price is not None:
@@ -267,7 +248,7 @@ class CatalogRepository:
         title: str,
         exclude_provider_id: uuid.UUID,
         limit: int = 30,
-    ) -> Sequence[tuple[ProductVariant, Product, str | None]]:
+    ) -> Sequence[tuple[ProductVariant, Product]]:
         conds: list[Any] = [Product.title.op("%")(title)]  # pg_trgm similarity
         if barcode:
             conds.append(ProductVariant.barcode == normalize_code(barcode))
@@ -279,13 +260,12 @@ class CatalogRepository:
             .where(ProductOffer.provider_id == exclude_provider_id)
         )
         rows = await self.session.execute(
-            select(ProductVariant, Product, Brand.name)
+            select(ProductVariant, Product)
             .join(Product, Product.id == ProductVariant.product_id)
-            .outerjoin(Brand, Brand.id == Product.brand_id)
             .where(Product.status != ProductStatus.MERGED, or_(*conds), ~already_offered)
             .limit(limit)
         )
-        return [(r[0], r[1], r[2]) for r in rows]
+        return [(r[0], r[1]) for r in rows]
 
     async def add_match_candidate(self, candidate: MatchCandidate) -> None:
         await self.session.execute(

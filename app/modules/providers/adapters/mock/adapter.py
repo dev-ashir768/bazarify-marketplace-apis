@@ -58,6 +58,7 @@ class MockConfig(BaseModel):
     closed_stores: list[int] = Field(default_factory=list)
     # False: send no categories (like Orio), so store default categories apply.
     with_categories: bool = True
+    with_brands: bool = True  # False: no brand (like Orio), so store-name brands apply
 
 
 _PROGRESS = [
@@ -248,7 +249,7 @@ class MockAdapter(ProviderAdapter):
             external_id=external_id,
             title=payload["title"],
             description=payload.get("description"),
-            brand=payload.get("brand"),
+            brand=payload.get("brand") if self.config.with_brands else None,
             category_path=payload.get("category", []) if self.config.with_categories else [],
             weight_grams=payload.get("weight_g"),
             image_urls=payload.get("images", []),

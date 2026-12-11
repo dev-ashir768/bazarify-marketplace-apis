@@ -9,7 +9,10 @@ from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import NotFoundError
 from app.modules.catalog.models import Category
 from app.modules.stores.models import ProviderStoreMapping, Store, StoreStatus
-from app.modules.stores.service import apply_default_category, set_hidden
+from app.modules.stores.service import (
+    apply_default_category,
+    set_hidden,
+)
 from app.modules.users.models import User
 from app.workers.dispatch import enqueue_search_index
 

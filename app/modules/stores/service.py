@@ -193,10 +193,16 @@ async def set_hidden(session: AsyncSession, store: Store, hidden: bool) -> set[u
     return await apply_visibility(session, [store.id])
 
 
-def unlocked_category(query: Any) -> Any:
-    """Products whose category an admin hasn't set by hand."""
-    return query.where(
-        ~Product.locked_fields.contains(["category_id"]), Product.status != ProductStatus.MERGED
+def unlocked(query: Any, field: str) -> Any:
+    """Products whose `field` an admin hasn't set by hand."""
+    return query.where(~Product.locked_fields.contains([field]), Product.status != ProductStatus.MERGED)
+
+
+def _in_store(store_id: uuid.UUID) -> Any:
+    return (
+        select(ProductVariant.product_id)
+        .join(ProductOffer, ProductOffer.variant_id == ProductVariant.id)
+        .where(ProductOffer.store_id == store_id)
     )
 
 
@@ -205,12 +211,7 @@ async def apply_default_category(
 ) -> set[uuid.UUID]:
     """After a store's default category changes: its products without a hand-set category move to
     the new one (or, when cleared, leave the old default). Returns the product ids changed."""
-    in_store = (
-        select(ProductVariant.product_id)
-        .join(ProductOffer, ProductOffer.variant_id == ProductVariant.id)
-        .where(ProductOffer.store_id == store.id)
-    )
-    query = unlocked_category(update(Product).where(Product.id.in_(in_store)))
+    query = unlocked(update(Product).where(Product.id.in_(_in_store(store.id))), "category_id")
     if store.default_category_id is None:
         if previous is None:
             return set()

@@ -58,6 +58,8 @@ class OrderLine:
     title: str
     quantity: int
     unit_price: Decimal
+    # Vendor warehouses from the last sync: [{location_id, name, quantity, is_default}]
+    locations: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
