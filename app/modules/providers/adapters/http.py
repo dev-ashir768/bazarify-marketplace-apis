@@ -56,13 +56,17 @@ class ProviderHttpClient:
         self.backoff_base = backoff_base
         self.backoff_max = backoff_max
 
-    async def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
-        for attempt in range(1, self.max_attempts + 1):
+    async def request(
+        self, method: str, url: str, *, max_attempts: int | None = None, **kwargs: Any
+    ) -> httpx.Response:
+        """max_attempts=1 for calls that must not be repeated (e.g. creating an order)."""
+        attempts = max_attempts or self.max_attempts
+        for attempt in range(1, attempts + 1):
             delay: float | None = None
             try:
                 resp = await self._client.request(method, url, **kwargs)
             except (httpx.TimeoutException, httpx.TransportError) as exc:
-                if attempt == self.max_attempts:
+                if attempt == attempts:
                     raise ProviderHttpError(f"{method} {url} failed: {exc!r}") from exc
                 log.warning("provider_http_retry", url=url, attempt=attempt, error=repr(exc))
             else:
@@ -70,7 +74,7 @@ class ProviderHttpClient:
                     if resp.is_error:
                         raise ProviderHttpError(f"{method} {url} -> {resp.status_code}", resp.status_code)
                     return resp
-                if attempt == self.max_attempts:
+                if attempt == attempts:
                     raise ProviderHttpError(f"{method} {url} -> {resp.status_code}", resp.status_code)
                 delay = _retry_after_seconds(resp)
                 log.warning("provider_http_retry", url=url, attempt=attempt, status=resp.status_code)

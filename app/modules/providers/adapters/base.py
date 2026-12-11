@@ -92,6 +92,13 @@ class ProviderAdapter(ABC):
     supports_orders: ClassVar[bool] = False
     #: True when the vendor API can cancel an order.
     supports_cancel: ClassVar[bool] = False
+    #: False when the vendor API can't report an order's status: no polling, admins update it.
+    supports_order_status: ClassVar[bool] = True
+
+    @classmethod
+    def can_order(cls) -> bool:
+        """Checkout may send orders to this vendor (implemented and switched on)."""
+        return cls.supports_orders
 
     async def place_order(self, request: VendorOrderRequest) -> VendorOrderResult:
         """Create the order at the vendor. Raise VendorOrderError on failure."""

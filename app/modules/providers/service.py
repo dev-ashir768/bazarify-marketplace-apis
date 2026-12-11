@@ -37,7 +37,7 @@ class ProviderService:
             ProviderOut.model_validate(p).model_copy(
                 update={
                     "has_credentials": p.id in with_cfg,
-                    "supports_orders": get_adapter_class(p.adapter_key).supports_orders,
+                    "supports_orders": get_adapter_class(p.adapter_key).can_order(),
                 }
             )
             for p in providers

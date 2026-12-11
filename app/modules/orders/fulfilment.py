@@ -193,7 +193,7 @@ class FulfilmentService:
             return SubmitOutcome(vo.state)
         adapter: ProviderAdapter = await build_adapter(self.s, provider)
         try:
-            if not adapter.supports_orders:
+            if not adapter.can_order():
                 vo.last_error = f"adapter '{provider.adapter_key}' can't place orders"
                 await self.set_state(vo, VendorOrderState.FAILED, source="system", note=vo.last_error)
                 return SubmitOutcome(VendorOrderState.FAILED)
@@ -248,8 +248,8 @@ class FulfilmentService:
             return vo.state
         adapter = await build_adapter(self.s, provider)
         try:
-            if not adapter.supports_orders:
-                return vo.state
+            if not adapter.supports_orders or not adapter.supports_order_status:
+                return vo.state  # status is updated manually in the portal
             ext = vo.external_order_id
             result = await logged_call(
                 self.s, vendor_order_id=vo.id, provider_id=provider.id, operation="get",

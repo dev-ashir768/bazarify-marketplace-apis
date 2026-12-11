@@ -34,6 +34,17 @@ class Settings(BaseSettings):
     # Orio vendor. Set it here (not in the portal); changing it needs only an API/worker restart.
     orio_api_token: SecretStr | None = None
     orio_api_base_url: str = "https://oms.getorio.com/api/marketplace"
+    # Orio order API (POST create_order). Off until tried against a real vendor:
+    # while off, checkout skips Orio offers exactly as before.
+    orio_orders_enabled: bool = False
+    # OMS cities (destination_city_id) come from Orio's cities API, cached for a few hours.
+    orio_cities_url: str = "https://apis.orio.digital/api/v2/cities"
+    orio_cities_token: SecretStr | None = None
+    orio_cities_body: dict[str, int | str] = Field(
+        default_factory=lambda: dict[str, int | str](acno="OR-00009", user_id=38, country_id=1)
+    )
+    # Overrides on top of that list (checkout city name, case-insensitive -> city id).
+    orio_city_ids: dict[str, int] = Field(default_factory=dict)
 
     # Infrastructure
     database_url: PostgresDsn

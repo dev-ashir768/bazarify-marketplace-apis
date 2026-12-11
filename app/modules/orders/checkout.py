@@ -111,7 +111,7 @@ class CheckoutService:
             rows = by_variant.get(item.variant_id, [])
             if item.offer_id:
                 rows = [r for r in rows if r[0].id == item.offer_id]
-            orderable = [r for r in rows if get_adapter_class(r[3].adapter_key).supports_orders]
+            orderable = [r for r in rows if get_adapter_class(r[3].adapter_key).can_order()]
             in_stock = [r for r in orderable if r[0].stock_status in ORDERABLE_STOCK]
             enough = [
                 r for r in in_stock if r[0].stock_quantity is None or r[0].stock_quantity >= item.quantity

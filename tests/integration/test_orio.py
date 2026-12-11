@@ -178,9 +178,8 @@ async def test_directory_import_and_sync(
 
     async with sessionmaker() as s:  # the token is not copied into the vendor's config
         cfg = decrypt_json((await ProviderRepository(s).get_config(pid)).encrypted_config)  # type: ignore[union-attr]
-    assert (
-        not cfg.get("token") and cfg["acno"] == orio.big and [x["id"] for x in cfg["stores"]] == [orio.store_a]
-    )
+    assert not cfg.get("token")
+    assert cfg["acno"] == orio.big and [x["id"] for x in cfg["stores"]] == [orio.store_a]
 
     await SyncEngine(sessionmaker).run(job_id)
     stats = await Normalizer(sessionmaker).run(pid)

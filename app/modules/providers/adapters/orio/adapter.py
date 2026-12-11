@@ -13,10 +13,16 @@ Field mapping (checked against the live API, 2026-12):
   customer_platform_id -> store
 
 Not provided by Orio yet: stock quantity, variants (a "variable" product arrives as one row),
-category, brand, description, extra images, order API. Products are treated as in stock while
-listed; orders stay disabled (supports_orders = False) until Orio's order API is integrated.
+category, brand, description, extra images, order status/lookup/cancel. Products are treated as
+in stock while listed.
+
+Orders (POST create_order, COD): switched on by ORIO_ORDERS_ENABLED. Our city -> OMS
+destination_city_id comes from Orio's cities API (orio/cities.py). Each line's location_id and
+variation_id come from productdetail.php at order time. Orio has no status API, so admins update
+order status by hand.
 """
 
+import re
 from collections.abc import AsyncIterator
 from decimal import Decimal, InvalidOperation
 from typing import Any, ClassVar
@@ -26,7 +32,13 @@ from pydantic import BaseModel, Field, SecretStr
 
 from app.core.config import get_settings
 from app.modules.providers.adapters.base import ProductPage, ProviderAdapter, RawProduct
-from app.modules.providers.adapters.orio.client import DEFAULT_BASE_URL, OrioClient, OrioError
+from app.modules.providers.adapters.orio import cities
+from app.modules.providers.adapters.orio.client import (
+    DEFAULT_BASE_URL,
+    OrioClient,
+    OrioError,
+    OrioUnknownOutcome,
+)
 from app.modules.providers.adapters.registry import register_adapter
 from app.modules.providers.normalized import (
     NormalizedProduct,
@@ -34,8 +46,19 @@ from app.modules.providers.normalized import (
     NormalizedVariant,
     StockStatus,
 )
+from app.modules.providers.order_contract import (
+    OrderLine,
+    VendorOrderError,
+    VendorOrderRequest,
+    VendorOrderResult,
+    VendorOrderState,
+)
 
 IMAGE_BASE = "https://oms.getorio.com/uploads"
+COD = 1  # payment_method_id: 1 = COD, 2 = prepaid
+PK_MOBILE = re.compile(r"^(03\d{9}|\+923\d{9})$")
+# Per-order messages Orio says are safe to retry (nothing was created).
+RETRYABLE_MESSAGES = ("failed to communicate with order processing service",)
 
 
 class OrioStore(BaseModel):
@@ -73,12 +96,48 @@ def prices(p: dict[str, Any]) -> tuple[Decimal | None, Decimal | None]:
     return price, compare if (compare and price and compare > price) else None
 
 
+def pick_variation(variations: list[dict[str, Any]], line: OrderLine) -> dict[str, Any] | None:
+    """The ordered variation: by our variant id, the only one, or a unique SKU match."""
+    if line.external_variant_id:
+        return next((v for v in variations if str(v["variation_id"]) == line.external_variant_id), None)
+    if len(variations) == 1:
+        return variations[0]
+    by_sku = [
+        v for v in variations if line.provider_sku and str(v.get("sku_code") or "") == line.provider_sku
+    ]
+    return by_sku[0] if len(by_sku) == 1 else None
+
+
+def pick_location(inventory: list[Any], quantity: int) -> int | None:
+    """Warehouse to ship from: the default location if it has stock, else one that does, else the
+    default (negative quantity = not tracked)."""
+    rows = [r for r in inventory if isinstance(r, dict) and isinstance(r.get("location_id"), int)]
+    if not rows:
+        return None
+    rows.sort(key=lambda r: str(r.get("default")) != "1")  # default first
+
+    def enough(r: dict[str, Any]) -> bool:
+        try:
+            q = int(str(r.get("quantity")))
+        except (TypeError, ValueError):
+            return False
+        return q < 0 or q >= quantity
+
+    return int(next((r for r in rows if enough(r)), rows[0])["location_id"])
+
+
 @register_adapter("orio")
 class OrioAdapter(ProviderAdapter):
     config_model: ClassVar[type[BaseModel]] = OrioConfig
     supports_incremental: ClassVar[bool] = False  # no updated_since filter in the API
     supports_stores: ClassVar[bool] = True
+    supports_orders: ClassVar[bool] = True
+    supports_order_status: ClassVar[bool] = False  # no status API: admins update it
     config: OrioConfig
+
+    @classmethod
+    def can_order(cls) -> bool:
+        return get_settings().orio_orders_enabled
 
     def __init__(self, ctx: Any, transport: Any = None) -> None:
         super().__init__(ctx)
@@ -153,6 +212,111 @@ class OrioAdapter(ProviderAdapter):
         return [
             NormalizedStore(external_id=str(s.id), name=s.name[:200] or str(s.id)) for s in self.config.stores
         ]
+
+    # --- Orders --------------------------------------------------------------------------------
+    async def resolve_city(self, name: str) -> int:
+        try:
+            found = await cities.city_id(name)
+        except cities.CitiesError as exc:  # nothing sent to Orio yet: safe to retry
+            raise VendorOrderError(f"Couldn't load Orio cities: {exc}", retryable=True) from exc
+        if found is None:
+            raise VendorOrderError(
+                f"'{name}' is not in Orio's city list (map it in ORIO_CITY_IDS)", retryable=False
+            )
+        return found
+
+    async def resolve_line(self, line: OrderLine) -> dict[str, int]:
+        """product_id + variation_id + location_id for one line, from Orio's product detail."""
+        try:
+            product_id = int(line.external_product_id)
+        except ValueError as exc:
+            raise VendorOrderError(
+                f"Not an Orio product id: {line.external_product_id}", retryable=False
+            ) from exc
+        try:
+            detail = await self.client.product_detail(self.config.acno, product_id)
+        except OrioError as exc:  # nothing sent to create_order yet
+            raise VendorOrderError(str(exc), retryable=exc.transient) from exc
+        variation_id, inventory = 0, detail.get("default_inventory") or []
+        variations = [
+            v for v in detail.get("variations") or [] if isinstance(v, dict) and v.get("variation_id")
+        ]
+        if variations:
+            v = pick_variation(variations, line)
+            if v is None:
+                raise VendorOrderError(
+                    f"Orio product {product_id} has {len(variations)} variations; can't tell which one",
+                    retryable=False,
+                )
+            variation_id, inventory = int(v["variation_id"]), v.get("inventory") or inventory
+        location = pick_location(inventory, line.quantity)
+        if location is None:
+            raise VendorOrderError(f"Orio product {product_id} has no inventory location", retryable=False)
+        return {
+            "product_id": product_id,
+            "variation_id": variation_id,
+            "location_id": location,
+            "quantity": line.quantity,
+        }
+
+    def order_payload(
+        self, req: VendorOrderRequest, city_id: int, lines: list[dict[str, int]]
+    ) -> dict[str, Any]:
+        """Our order -> one create_order order object. Raises VendorOrderError (permanent) when
+        something Orio needs is missing, so the admin sees why instead of an Orio rejection."""
+        c = req.customer
+        phone = c.phone.replace(" ", "")
+        if not PK_MOBILE.match(phone):
+            raise VendorOrderError(f"Orio needs a Pakistani mobile number, got {phone}", retryable=False)
+        address = ", ".join(p for p in (c.address_line.strip(), (c.area or "").strip()) if p)
+        return {
+            "acno": self.config.acno,
+            "order_ref": req.reference,
+            "payment_method_id": COD,
+            "destination_city_id": city_id,
+            "city_name": c.city,
+            "consignee_name": c.name,
+            "consignee_contact": phone,
+            "consignee_address": address,
+            "consignee_email": c.email or None,
+            "remarks": c.notes or None,
+            "shipping_charges": float(req.delivery_fee),
+            "line_items": lines,
+        }
+
+    async def place_order(self, request: VendorOrderRequest) -> VendorOrderResult:
+        city_id = await self.resolve_city(request.customer.city)
+        lines = [await self.resolve_line(line) for line in request.lines]
+        order = self.order_payload(request, city_id, lines)
+        try:
+            row = await self.client.create_order(order)
+        except OrioUnknownOutcome as exc:
+            raise VendorOrderError(
+                f"Unknown whether Orio created {request.reference} ({exc}). Check Orio OMS for this "
+                "order_ref before retrying, or a retry may create a duplicate.",
+                retryable=False,
+            ) from exc
+        except OrioError as exc:
+            raise VendorOrderError(str(exc), retryable=False) from exc
+        message = str(row.get("message") or "")
+        if str(row.get("status")) == "1" and row.get("order_id"):
+            return VendorOrderResult(
+                external_order_id=str(row["order_id"]),
+                state=VendorOrderState.SUBMITTED,
+                raw=row,
+                vendor_status=message[:200] or None,
+            )
+        errors = [str(e) for e in row.get("errors") or []]
+        detail = "; ".join([message, *errors]).strip("; ") or "Orio rejected the order"
+        retryable = message.lower().startswith(RETRYABLE_MESSAGES)
+        raise VendorOrderError(detail[:1000], retryable=retryable)
+
+    async def lookup_order(self, reference: str) -> VendorOrderResult | None:
+        # No lookup API. Only reached after a failure Orio documents as "nothing created".
+        return None
+
+    async def get_order(self, external_order_id: str) -> VendorOrderResult:
+        raise VendorOrderError("Orio has no order status API", retryable=False)
 
     async def aclose(self) -> None:
         if self._client is not None:
