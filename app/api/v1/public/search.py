@@ -40,7 +40,6 @@ async def search_products(
     session_id: VisitorSession,
     q: Annotated[str | None, Query(max_length=200)] = None,
     category: Annotated[str | None, Query(description="Category path; includes subcategories")] = None,
-    brand: Annotated[list[str], Query(description="Brand slug; repeat for OR")] = [],  # noqa: B006
     store: Annotated[str | None, Query(description="Store slug (store page)")] = None,
     attr: Annotated[list[str], Query(description="name:value; repeat for multiple")] = [],  # noqa: B006
     min_price: Annotated[Decimal | None, Query(ge=0)] = None,
@@ -56,7 +55,6 @@ async def search_products(
     params = SearchParams(
         q=(q or "").strip() or None,
         category=category,
-        brands=brand,
         store=store,
         attrs=_parse_attrs(attr),
         min_price=min_price,
@@ -68,12 +66,11 @@ async def search_products(
         with_facets=facets,
     )
     result = await SearchService(session, get_client()).search(params)
-    if params.q or category or brand or attr or store:  # plain browsing isn't a search
+    if params.q or category or attr or store:  # plain browsing isn't a search
         filters = {
             k: v
             for k, v in {
                 "category": category,
-                "brand": brand,
                 "store": store,
                 "attr": attr,
                 "min_price": str(min_price) if min_price is not None else None,

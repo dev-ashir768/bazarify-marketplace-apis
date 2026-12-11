@@ -15,7 +15,7 @@ Field mapping (checked against the live API, 2026-12):
   variations[]     -> one variant each (variation_id, sku, price, attribute_label, inventory);
                       for a variable product the outer price/sku/inventory are ignored
 
-Not provided by Orio yet: category, brand, extra images, order status/lookup/cancel.
+Not provided by Orio yet: category, extra images, order status/lookup/cancel.
 
 Orders (POST create_order, COD): switched on by ORIO_ORDERS_ENABLED. Our city -> OMS
 destination_city_id comes from Orio's cities API (orio/cities.py). variation_id is the

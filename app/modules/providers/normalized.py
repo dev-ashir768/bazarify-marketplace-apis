@@ -63,7 +63,6 @@ class NormalizedProduct(BaseModel):
     external_id: str
     title: str = Field(min_length=1, max_length=300)
     description: str | None = None
-    brand: str | None = Field(default=None, max_length=150)
     # Root -> leaf, e.g. ["Electronics", "Audio", "Headphones"]
     category_path: list[str] = Field(default_factory=list, max_length=6)
     attributes: dict[str, str] = Field(default_factory=dict)

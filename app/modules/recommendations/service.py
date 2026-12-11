@@ -1,12 +1,12 @@
 """Recommendation strategies (SRS 12). Every strategy returns ordered product ids of public,
 active products, then items are shaped like catalog listings.
 
-similar       content-based: OpenSearch more_like_this on title/brand/category (DB fallback)
+similar       content-based: OpenSearch more_like_this on title/store/category (DB fallback)
 related       collaborative: precomputed "also viewed" (filled up with similar)
 trending      engagement spike vs. the product's own baseline (fallback: popular)
 popular       30-day weighted engagement (fallback: ranking score)
 recently      per user / anonymous session
-personalized  related-to-your-history + your top categories/brands, weighted by ranking score;
+personalized  related-to-your-history + your top categories/stores, weighted by ranking score;
               cold start -> trending + popular
 """
 
@@ -107,7 +107,7 @@ class RecommendationService:
                     "must": [
                         {
                             "more_like_this": {
-                                "fields": ["title", "brand.name", "category.names", "description"],
+                                "fields": ["title", "store_names", "category.names", "description"],
                                 "like": [{"_index": products_alias(), "_id": str(product_id)}],
                                 "min_term_freq": 1,
                                 "min_doc_freq": 1,

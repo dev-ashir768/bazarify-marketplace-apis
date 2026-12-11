@@ -3,7 +3,7 @@
 Not a real provider: real adapters must follow the provider's actual API documentation.
 
 Two mock providers with the same `catalog_seed` describe the *same* real-world products
-(same barcodes/brands), which lets you exercise duplicate detection across providers.
+(same barcodes/titles), which lets you exercise duplicate detection across providers.
 """
 
 import json
@@ -38,7 +38,7 @@ class MockConfig(BaseModel):
     page_size: int = Field(default=10, ge=1, le=500)
     # Bump to simulate provider-side changes (prices change -> "updated" on next sync).
     revision: int = 1
-    # External ids differ per provider; barcodes/brands are shared via catalog_seed.
+    # External ids differ per provider; barcodes/titles are shared via catalog_seed.
     id_prefix: str = "MOCK"
     catalog_seed: int = 0
     include_barcodes: bool = True
@@ -58,7 +58,6 @@ class MockConfig(BaseModel):
     closed_stores: list[int] = Field(default_factory=list)
     # False: send no categories (like Orio), so store default categories apply.
     with_categories: bool = True
-    with_brands: bool = True  # False: no brand (like Orio), so store-name brands apply
 
 
 _PROGRESS = [
@@ -188,7 +187,6 @@ class MockAdapter(ProviderAdapter):
             "id": f"{cfg.id_prefix}-{i:05d}",
             "title": f"{BRANDS[n % len(BRANDS)]} Gadget {n}{cfg.title_suffix}",
             "description": f"Mock product number {n}.",
-            "brand": BRANDS[n % len(BRANDS)],
             "category": CATEGORIES[n % len(CATEGORIES)],
             "sku": f"{cfg.sku_prefix}-{n:05d}",
             "barcode": f"{899000000000 + n}" if cfg.include_barcodes else None,
@@ -249,7 +247,6 @@ class MockAdapter(ProviderAdapter):
             external_id=external_id,
             title=payload["title"],
             description=payload.get("description"),
-            brand=payload.get("brand") if self.config.with_brands else None,
             category_path=payload.get("category", []) if self.config.with_categories else [],
             weight_grams=payload.get("weight_g"),
             image_urls=payload.get("images", []),

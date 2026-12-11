@@ -3,12 +3,6 @@ from decimal import Decimal
 from pydantic import BaseModel
 
 
-class BrandRef(BaseModel):
-    id: str
-    name: str
-    slug: str
-
-
 class CategoryRef(BaseModel):
     id: str
     name: str
@@ -20,7 +14,6 @@ class SearchItem(BaseModel):
     id: str
     slug: str
     title: str
-    brand: BrandRef | None = None
     category: CategoryRef | None = None
     min_price: Decimal | None = None
     max_price: Decimal | None = None
@@ -46,7 +39,6 @@ class PriceRange(BaseModel):
 
 
 class Facets(BaseModel):
-    brands: list[FacetValue] = []
     categories: list[FacetValue] = []
     price: PriceRange = PriceRange()
     in_stock_count: int = 0
@@ -71,11 +63,10 @@ class SuggestProduct(BaseModel):
     id: str
     slug: str
     title: str
-    brand: str | None = None
     image_url: str | None = None
 
 
 class SuggestResponse(BaseModel):
     products: list[SuggestProduct]
-    brands: list[str]
+    stores: list[str]  # store names matching the prefix
     categories: list[str]

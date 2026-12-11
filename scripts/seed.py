@@ -31,7 +31,6 @@ MENUS: list[tuple] = [
         [
             ("catalog.products", "Products", "box", "/catalog/products", "catalog:read", []),
             ("catalog.categories", "Categories", "folder-tree", "/catalog/categories", "catalog:read", []),
-            ("catalog.brands", "Brands", "tag", "/catalog/brands", "catalog:read", []),
             ("catalog.stores", "Stores", "store", "/catalog/stores", "catalog:read", []),
             ("catalog.matches", "Match review", "git-merge", "/catalog/matches", "catalog:manage", []),
             ("catalog.images", "Images", "image", "/catalog/images", "images:read", []),

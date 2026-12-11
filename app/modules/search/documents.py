@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.text import normalize_code
 from app.modules.catalog.models import (
-    Brand,
     Category,
     Product,
     ProductOffer,
@@ -47,8 +46,6 @@ async def build_documents(
         return [], remove
     sids = [p.id for p in searchable]
 
-    brand_ids = {p.brand_id for p in searchable if p.brand_id}
-    brands = {b.id: b for b in await session.scalars(select(Brand).where(Brand.id.in_(brand_ids)))}
     cat_ids = {p.category_id for p in searchable if p.category_id}
     cats = {c.id: c for c in await session.scalars(select(Category).where(Category.id.in_(cat_ids)))}
     all_paths = {a for c in cats.values() for a in _ancestors(c.path)}
@@ -67,13 +64,15 @@ async def build_documents(
 
     providers: dict[uuid.UUID, set[str]] = defaultdict(set)
     stores: dict[uuid.UUID, set[str]] = defaultdict(set)
-    for pid, slug in await session.execute(
-        select(ProductVariant.product_id, Store.slug)
+    store_names: dict[uuid.UUID, set[str]] = defaultdict(set)
+    for pid, slug, name in await session.execute(
+        select(ProductVariant.product_id, Store.slug, Store.name)
         .join(ProductOffer, ProductOffer.variant_id == ProductVariant.id)
         .join(Store, Store.id == ProductOffer.store_id)
         .where(ProductVariant.product_id.in_(sids), ProductOffer.is_active.is_(True))
     ):
         stores[pid].add(slug)
+        store_names[pid].add(name)
     first_offer_image: dict[uuid.UUID, str] = {}
     offer_rows = await session.execute(
         select(
@@ -108,7 +107,6 @@ async def build_documents(
 
     docs: list[dict[str, Any]] = []
     for p in searchable:
-        brand = brands.get(p.brand_id) if p.brand_id else None
         cat = cats.get(p.category_id) if p.category_id else None
         attrs: dict[str, set[str]] = defaultdict(set)
         for k, val in (p.attributes or {}).items():
@@ -123,7 +121,6 @@ async def build_documents(
                 "slug": p.slug,
                 "title": p.title,
                 "description": p.description,
-                "brand": {"id": str(brand.id), "name": brand.name, "slug": brand.slug} if brand else None,
                 "category": (
                     {
                         "id": str(cat.id),
@@ -145,6 +142,7 @@ async def build_documents(
                 "offer_count": p.offer_count,
                 "provider_ids": sorted(providers[p.id]),
                 "stores": sorted(stores[p.id]),
+                "store_names": sorted(store_names[p.id]),
                 # Ranking/sorting uses the confidence-adjusted score so 1 five-star review can't
                 # outrank hundreds of good ones; the plain average is shown to customers.
                 "rating": ratings[p.id].rating_adjusted if p.id in ratings else 0.0,

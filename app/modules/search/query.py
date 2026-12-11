@@ -6,7 +6,7 @@ Relevance for a text query `q`:
   3. prefix of the words being typed    (boost 1)   search_as_you_type
   x  in-stock boost, plus rating/popularity once those signals exist (ranking phase)
 
-Facets use the standard multi-select pattern: brand and attribute filters go in `post_filter`,
+Facets use the standard multi-select pattern: attribute filters go in `post_filter`,
 so each facet's counts ignore its *own* selection (you can still see other brands' counts
 after picking one) but respect all other filters.
 """
@@ -20,7 +20,7 @@ from app.core.text import normalize_code
 SearchSort = Literal["relevance", "price_asc", "price_desc", "newest", "rating", "popularity"]
 MAX_WINDOW = 10_000
 SOURCE_FIELDS = [
-    "id", "slug", "title", "brand", "category.id", "category.name", "category.slug", "category.path",
+    "id", "slug", "title", "category.id", "category.name", "category.slug", "category.path",
     "min_price", "max_price", "currency", "in_stock", "offer_count", "rating", "rating_avg", "review_count",
     "image_url", "image_id",
 ]  # fmt: skip
@@ -30,7 +30,6 @@ SOURCE_FIELDS = [
 class SearchParams:
     q: str | None = None
     category: str | None = None  # path, includes subcategories
-    brands: list[str] = field(default_factory=list)  # slugs, OR
     min_price: Decimal | None = None
     max_price: Decimal | None = None
     in_stock: bool | None = None
@@ -52,7 +51,7 @@ def _text_query(q: str) -> dict[str, Any]:
                 "fields": [
                     "title^4",
                     "title.shingles^2",
-                    "brand.name^3",
+                    "store_names^3",
                     "category.names^2",
                     "description^0.5",
                 ],
@@ -75,10 +74,6 @@ def _text_query(q: str) -> dict[str, Any]:
     if code := normalize_code(q):
         should.insert(0, {"term": {"codes": {"value": code.lower(), "boost": 20}}})
     return {"bool": {"should": should, "minimum_should_match": 1}}
-
-
-def _brand_filter(p: SearchParams) -> list[dict[str, Any]]:
-    return [{"terms": {"brand.slug": p.brands}}] if p.brands else []
 
 
 def _attr_filters(p: SearchParams, skip: str | None = None) -> list[dict[str, Any]]:
@@ -128,19 +123,9 @@ def _sort(p: SearchParams) -> list[Any]:
 
 
 def _facets(p: SearchParams) -> dict[str, Any]:
-    brand_f, attr_f = _brand_filter(p), _attr_filters(p)
-    both = {"bool": {"filter": brand_f + attr_f}}
+    attr_f = _attr_filters(p)
+    both = {"bool": {"filter": attr_f}}
     aggs: dict[str, Any] = {
-        # Brand counts: apply attribute selections, ignore the brand selection.
-        "brands": {
-            "filter": {"bool": {"filter": attr_f}},
-            "aggs": {
-                "values": {
-                    "terms": {"field": "brand.slug", "size": 50},
-                    "aggs": {"name": {"terms": {"field": "brand.name.raw", "size": 1}}},
-                }
-            },
-        },
         "categories": {
             "filter": both,
             "aggs": {"values": {"terms": {"field": "category.ancestors", "size": 100}}},
@@ -149,12 +134,12 @@ def _facets(p: SearchParams) -> dict[str, Any]:
             "filter": both,
             "aggs": {"min": {"min": {"field": "min_price"}}, "max": {"max": {"field": "max_price"}}},
         },
-        "in_stock": {"filter": {"bool": {"filter": [*brand_f, *attr_f, {"term": {"in_stock": True}}]}}},
+        "in_stock": {"filter": {"bool": {"filter": [*attr_f, {"term": {"in_stock": True}}]}}},
     }
     # Attribute counts: each attribute ignores its own selection.
     attr_names = sorted(p.attrs) or []
     aggs["attrs"] = {
-        "filter": {"bool": {"filter": brand_f}},
+        "filter": {"match_all": {}},
         "aggs": {
             "nested": {
                 "nested": {"path": "attrs"},
@@ -169,7 +154,7 @@ def _facets(p: SearchParams) -> dict[str, Any]:
     }
     for name in attr_names:  # precise counts for selected attributes (exclude own selection)
         aggs[f"attr__{name}"] = {
-            "filter": {"bool": {"filter": brand_f + _attr_filters(p, skip=name)}},
+            "filter": {"bool": {"filter": _attr_filters(p, skip=name)}},
             "aggs": {
                 "nested": {
                     "nested": {"path": "attrs"},
@@ -222,7 +207,7 @@ def build_search(p: SearchParams) -> dict[str, Any]:
         },
         "sort": _sort(p),
     }
-    post = _brand_filter(p) + _attr_filters(p)
+    post = _attr_filters(p)
     if post:
         body["post_filter"] = {"bool": {"filter": post}}
     if p.with_facets:
@@ -246,7 +231,7 @@ def build_search(p: SearchParams) -> dict[str, Any]:
 def build_suggest(prefix: str, size: int = 8) -> dict[str, Any]:
     return {
         "size": size,
-        "_source": ["id", "slug", "title", "brand.name", "image_url"],
+        "_source": ["id", "slug", "title", "image_url"],
         "query": {
             "bool": {
                 "should": [
@@ -263,9 +248,9 @@ def build_suggest(prefix: str, size: int = 8) -> dict[str, Any]:
             }
         },
         "aggs": {
-            "brands": {
-                "filter": {"match_phrase_prefix": {"brand.name": prefix}},
-                "aggs": {"values": {"terms": {"field": "brand.slug", "size": 3}}},
+            "stores": {
+                "filter": {"match_phrase_prefix": {"store_names": prefix}},
+                "aggs": {"values": {"terms": {"field": "store_names.raw", "size": 3}}},
             },
             "categories": {
                 "filter": {"match_phrase_prefix": {"category.names": prefix}},

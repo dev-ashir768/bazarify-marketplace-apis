@@ -14,7 +14,6 @@ from app.modules.catalog.service import CatalogService
 from app.modules.search.client import products_alias
 from app.modules.search.query import SearchParams, build_search, build_suggest
 from app.modules.search.schemas import (
-    BrandRef,
     CategoryRef,
     Facets,
     FacetValue,
@@ -71,13 +70,12 @@ class SearchService:
         try:
             resp = await self.client.search(index=products_alias(), body=build_suggest(prefix, size))
         except UNAVAILABLE:
-            return SuggestResponse(products=[], brands=[], categories=[])
+            return SuggestResponse(products=[], stores=[], categories=[])
         products = [
             SuggestProduct(
                 id=h["_source"]["id"],
                 slug=h["_source"]["slug"],
                 title=h["_source"]["title"],
-                brand=(h["_source"].get("brand") or {}).get("name"),
                 image_url=h["_source"].get("image_url"),
             )
             for h in resp["hits"]["hits"]
@@ -85,21 +83,13 @@ class SearchService:
         aggs = resp.get("aggregations", {})
         return SuggestResponse(
             products=products,
-            brands=[b["key"] for b in aggs.get("brands", {}).get("values", {}).get("buckets", [])],
+            stores=[b["key"] for b in aggs.get("stores", {}).get("values", {}).get("buckets", [])],
             categories=[c["key"] for c in aggs.get("categories", {}).get("values", {}).get("buckets", [])],
         )
 
     async def _facets(self, aggs: dict[str, Any] | None, p: SearchParams) -> Facets:
         if not aggs:
             return Facets()
-        brands = [
-            FacetValue(
-                value=b["key"],
-                label=(b["name"]["buckets"][0]["key"] if b["name"]["buckets"] else b["key"]),
-                count=b["doc_count"],
-            )
-            for b in aggs["brands"]["values"]["buckets"]
-        ]
         cat_buckets = aggs["categories"]["values"]["buckets"]
         paths = [c["key"] for c in cat_buckets]
         names = (
@@ -126,7 +116,6 @@ class SearchService:
                 ]
         price = aggs["price"]
         return Facets(
-            brands=brands,
             categories=categories,
             price=PriceRange(min=price["min"]["value"], max=price["max"]["value"]),
             in_stock_count=aggs["in_stock"]["doc_count"],
@@ -137,7 +126,6 @@ class SearchService:
         page = await CatalogService(CatalogRepository(self.s)).list_public(
             q=p.q,
             category=p.category,
-            brand=p.brands[0] if len(p.brands) == 1 else None,
             min_price=p.min_price,
             max_price=p.max_price,
             in_stock=p.in_stock,
@@ -150,7 +138,6 @@ class SearchService:
                 id=str(i.id),
                 slug=i.slug,
                 title=i.title,
-                brand=BrandRef(id=str(i.brand.id), name=i.brand.name, slug=i.brand.slug) if i.brand else None,
                 category=(
                     CategoryRef(
                         id=str(i.category.id),

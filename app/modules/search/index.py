@@ -14,7 +14,7 @@ zero downtime).
 
 from typing import Any
 
-MAPPING_VERSION = 4  # v2: rating_avg, v3: rank_score, v4: stores
+MAPPING_VERSION = 5  # v2: rating_avg, v3: rank_score, v4: stores, v5: store_names (no brand)
 
 INDEX_SETTINGS: dict[str, Any] = {
     "number_of_shards": 1,
@@ -66,7 +66,6 @@ MAPPINGS: dict[str, Any] = {
             },
         },
         "description": {"type": "text", "analyzer": "folded"},
-        "brand": _ref,
         "category": {
             "properties": {
                 **_ref["properties"],
@@ -87,6 +86,8 @@ MAPPINGS: dict[str, Any] = {
         "offer_count": {"type": "integer"},
         "provider_ids": {"type": "keyword"},
         "stores": {"type": "keyword"},  # slugs of stores currently selling it
+        # Their names: searchable ("zamzam perfume"); a store is the label it sells.
+        "store_names": {"type": "text", "analyzer": "folded", "fields": {"raw": {"type": "keyword"}}},
         # Ranking signals; filled by reviews/ranking phases, 0 until then.
         "rating": {"type": "float"},  # confidence-adjusted, for ranking
         "rating_avg": {"type": "float"},  # plain average, for display
