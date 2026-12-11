@@ -6,7 +6,7 @@ Signals, strongest first:
   conflicting variant options        -> 0 (e.g. size M vs size L)
   SKU equal + title similarity       -> 0.60 - 0.92 (SKUs collide across vendors, so the
                                         title must agree too before it auto-attaches)
-  title similarity alone             -> up to 0.60
+  title similarity alone             -> up to 0.75 (review only, never automatic)
 
 The caller compares the result with configurable thresholds:
   >= auto threshold   : attach to the existing product automatically
@@ -69,7 +69,7 @@ def score(subject: MatchSubject, candidate: MatchSubject) -> MatchScore:
         reasons["sku"] = "equal"
         confidence = 0.6 + 0.32 * sim
     else:
-        confidence = 0.6 * sim
+        confidence = 0.75 * sim
     if reasons.get("barcode") == "different":
         confidence = min(confidence, 0.3)
     return MatchScore(round(confidence, 4), reasons)

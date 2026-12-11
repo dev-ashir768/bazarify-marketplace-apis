@@ -12,15 +12,22 @@ def test_barcode_equal_is_near_certain() -> None:
 
 
 def test_different_barcodes_never_auto_merge() -> None:
-    a = MatchSubject(title="Audionic Max 5", brand="Audionic", sku="AM5", barcode="111")
-    b = MatchSubject(title="Audionic Max 5", brand="Audionic", sku="AM5", barcode="222")
+    a = MatchSubject(title="Audionic Max 5", sku="AM5", barcode="111")
+    b = MatchSubject(title="Audionic Max 5", sku="AM5", barcode="222")
     assert score(a, b).confidence <= 0.3
 
 
-def test_brand_and_sku_equal() -> None:
-    a = MatchSubject(title="X", brand="Ronin", sku="r-100")
-    b = MatchSubject(title="Y", brand="RONIN", sku="R100")
-    assert score(a, b).confidence == 0.92
+def test_sku_and_title_equal_auto_attach() -> None:
+    a = MatchSubject(title="Ronin R-100 Earbuds", sku="r-100")
+    b = MatchSubject(title="RONIN R-100 earbuds", sku="R100")
+    assert score(a, b).confidence >= 0.9
+
+
+def test_sku_equal_but_titles_differ_goes_to_review() -> None:
+    # SKUs collide across vendors ("A1"), so a different product must not auto-attach.
+    a = MatchSubject(title="Rose Oud Perfume 50ml", sku="A1")
+    b = MatchSubject(title="Leather Wallet Brown", sku="A1")
+    assert 0.6 <= score(a, b).confidence < 0.9
 
 
 def test_conflicting_options_are_different_variants() -> None:
@@ -29,16 +36,15 @@ def test_conflicting_options_are_different_variants() -> None:
     assert score(a, b).confidence == 0
 
 
-def test_similar_title_same_brand_lands_in_review_band() -> None:
-    a = MatchSubject(title="Audionic Airbud 550 Wireless Earbuds", brand="Audionic")
-    b = MatchSubject(title="Audionic Airbud 550 Earbuds Wireless (Black)", brand="Audionic")
-    c = score(a, b).confidence
-    assert 0.6 <= c < 0.9
+def test_similar_title_lands_in_review_band() -> None:
+    a = MatchSubject(title="Audionic Airbud 550 Wireless Earbuds")
+    b = MatchSubject(title="Audionic Airbud 550 Earbuds Wireless (Black)")
+    assert 0.6 <= score(a, b).confidence < 0.9
 
 
-def test_different_brands_score_low() -> None:
-    a = MatchSubject(title="Smart Watch Series 5", brand="Zero")
-    b = MatchSubject(title="Smart Watch Series 5", brand="Ronin")
+def test_unrelated_titles_score_low() -> None:
+    a = MatchSubject(title="Smart Watch Series 5")
+    b = MatchSubject(title="Cotton Bedsheet King Size")
     assert score(a, b).confidence < 0.6
 
 

@@ -328,16 +328,6 @@
             "title": "Attributes",
             "type": "object"
           },
-          "brand": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BrandOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "category": {
             "anyOf": [
               {
@@ -567,16 +557,6 @@
       },
       "AdminProductItem": {
         "properties": {
-          "brand": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BrandOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "category": {
             "anyOf": [
               {
@@ -964,11 +944,6 @@
           "name": {
             "title": "Name",
             "type": "string"
-          },
-          "own_brand": {
-            "default": true,
-            "title": "Own Brand",
-            "type": "boolean"
           },
           "provider_id": {
             "anyOf": [
@@ -1737,67 +1712,6 @@
         "title": "Body_upload_review_image_api_v1_reviews__review_id__images_post",
         "type": "object"
       },
-      "BrandMergeIn": {
-        "properties": {
-          "into_brand_id": {
-            "format": "uuid",
-            "title": "Into Brand Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "into_brand_id"
-        ],
-        "title": "BrandMergeIn",
-        "type": "object"
-      },
-      "BrandOut": {
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "slug": {
-            "title": "Slug",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "slug"
-        ],
-        "title": "BrandOut",
-        "type": "object"
-      },
-      "BrandRef": {
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "slug": {
-            "title": "Slug",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "slug"
-        ],
-        "title": "BrandRef",
-        "type": "object"
-      },
       "BulkCategoryIn": {
         "properties": {
           "category_id": {
@@ -2326,14 +2240,6 @@
             "default": {},
             "title": "Attributes",
             "type": "object"
-          },
-          "brands": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/FacetValue"
-            },
-            "title": "Brands",
-            "type": "array"
           },
           "categories": {
             "default": [],
@@ -4977,18 +4883,6 @@
             ],
             "title": "Attributes"
           },
-          "brand_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Brand Id"
-          },
           "category_id": {
             "anyOf": [
               {
@@ -5079,16 +4973,6 @@
             "additionalProperties": true,
             "title": "Attributes",
             "type": "object"
-          },
-          "brand": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BrandOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "category": {
             "anyOf": [
@@ -5269,16 +5153,6 @@
       },
       "ProductListItem": {
         "properties": {
-          "brand": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BrandOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "category": {
             "anyOf": [
               {
@@ -6945,16 +6819,6 @@
       },
       "SearchItem": {
         "properties": {
-          "brand": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BrandRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "category": {
             "anyOf": [
               {
@@ -7494,17 +7358,6 @@
               }
             ],
             "title": "Name"
-          },
-          "own_brand": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Own Brand"
           }
         },
         "title": "StoreUpdate",
@@ -7560,17 +7413,6 @@
       },
       "SuggestProduct": {
         "properties": {
-          "brand": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Brand"
-          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -7605,13 +7447,6 @@
       },
       "SuggestResponse": {
         "properties": {
-          "brands": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Brands",
-            "type": "array"
-          },
           "categories": {
             "items": {
               "type": "string"
@@ -7625,11 +7460,18 @@
             },
             "title": "Products",
             "type": "array"
+          },
+          "stores": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stores",
+            "type": "array"
           }
         },
         "required": [
           "products",
-          "brands",
+          "stores",
           "categories"
         ],
         "title": "SuggestResponse",
@@ -9811,144 +9653,6 @@
         "summary": "Replace Banner Image",
         "tags": [
           "admin: banners"
-        ]
-      }
-    },
-    "/api/v1/admin/brands/{brand_id}": {
-      "patch": {
-        "description": "Display name only; the slug (used in URLs and filters) stays stable.",
-        "operationId": "rename_brand_api_v1_admin_brands__brand_id__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "brand_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Brand Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NameIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrandOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Validation error"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error (any 4xx/5xx)"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Rename Brand",
-        "tags": [
-          "admin: catalog"
-        ]
-      }
-    },
-    "/api/v1/admin/brands/{brand_id}/merge": {
-      "post": {
-        "description": "Providers spell brands differently (\"Audionic\" / \"Audionic Pakistan\"): move every product\nto the target brand and delete the duplicate. Admin-locked brand choices are respected.",
-        "operationId": "merge_brand_api_v1_admin_brands__brand_id__merge_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "brand_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Brand Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BrandMergeIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrandOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Validation error"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error (any 4xx/5xx)"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Merge Brand",
-        "tags": [
-          "admin: catalog"
         ]
       }
     },
@@ -15930,41 +15634,6 @@
         ]
       }
     },
-    "/api/v1/brands": {
-      "get": {
-        "operationId": "list_brands_api_v1_brands_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/BrandOut"
-                  },
-                  "title": "Response List Brands Api V1 Brands Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Error (any 4xx/5xx)"
-          }
-        },
-        "summary": "List Brands",
-        "tags": [
-          "catalog"
-        ]
-      }
-    },
     "/api/v1/categories": {
       "get": {
         "operationId": "list_categories_api_v1_categories_get",
@@ -16450,24 +16119,6 @@
             }
           },
           {
-            "description": "Brand slug",
-            "in": "query",
-            "name": "brand",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Brand slug",
-              "title": "Brand"
-            }
-          },
-          {
             "in": "query",
             "name": "min_price",
             "required": false,
@@ -16638,21 +16289,6 @@
               ],
               "description": "Category path; includes subcategories",
               "title": "Category"
-            }
-          },
-          {
-            "description": "Brand slug; repeat for OR",
-            "in": "query",
-            "name": "brand",
-            "required": false,
-            "schema": {
-              "default": [],
-              "description": "Brand slug; repeat for OR",
-              "items": {
-                "type": "string"
-              },
-              "title": "Brand",
-              "type": "array"
             }
           },
           {

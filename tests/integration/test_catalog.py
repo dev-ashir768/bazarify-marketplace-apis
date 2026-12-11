@@ -102,7 +102,7 @@ async def test_uncertain_match_goes_to_review_and_approve_merges(
         sessionmaker, product_count=3, catalog_seed=300_001, id_prefix="A", include_barcodes=False
     )
     await _sync_and_normalize(sessionmaker, a)
-    # Same brand, slightly different title, different SKU scheme, no barcodes -> review band.
+    # Slightly different title, different SKU scheme, no barcodes -> review band.
     b = await _provider(
         sessionmaker,
         product_count=3,
@@ -214,11 +214,8 @@ async def test_public_catalog_api(sessionmaker: Any, client: AsyncClient) -> Non
     page = (await client.get(f"{API}/products", params={"q": "Gadget 60000", "limit": 50})).json()
     assert page["total"] == 6
     item = page["items"][0]
-    assert {"id", "slug", "title", "brand", "category", "min_price", "in_stock", "image_url"} <= item.keys()
-
-    brand_slug = item["brand"]["slug"]
-    by_brand = (await client.get(f"{API}/products", params={"q": "Gadget 60000", "brand": brand_slug})).json()
-    assert by_brand["total"] >= 1 and all(i["brand"]["slug"] == brand_slug for i in by_brand["items"])
+    assert {"id", "slug", "title", "category", "min_price", "in_stock", "image_url"} <= item.keys()
+    assert "brand" not in item
 
     root = item["category"]["path"].split("/")[0]
     by_cat = (await client.get(f"{API}/products", params={"q": "Gadget 60000", "category": root})).json()
@@ -236,6 +233,6 @@ async def test_public_catalog_api(sessionmaker: Any, client: AsyncClient) -> Non
     offers = await client.get(f"{API}/products/{item['id']}/offers")
     assert offers.status_code == 200 and offers.json()
 
-    assert (await client.get(f"{API}/brands")).status_code == 200
+    assert (await client.get(f"{API}/brands")).status_code == 404  # brands were removed
     assert (await client.get(f"{API}/categories")).status_code == 200
     assert (await client.get(f"{API}/products/does-not-exist")).status_code == 404

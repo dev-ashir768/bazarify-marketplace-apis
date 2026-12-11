@@ -35,15 +35,16 @@ def test_filters() -> None:
     assert {"term": {"in_stock": True}} in f
 
 
-def test_brand_and_attrs_go_to_post_filter_for_multiselect_facets() -> None:
-    body = build_search(SearchParams(brands=["ronin"], attrs={"size": ["M", "L"]}))
+def test_attrs_go_to_post_filter_for_multiselect_facets() -> None:
+    body = build_search(SearchParams(attrs={"size": ["M", "L"]}))
     post = body["post_filter"]["bool"]["filter"]
-    assert {"terms": {"brand.slug": ["ronin"]}} in post
-    assert post[1]["nested"]["path"] == "attrs"
-    # brand facet ignores the brand selection but applies attribute selections
-    brand_agg_filter = body["aggs"]["brands"]["filter"]["bool"]["filter"]
-    assert all("brand.slug" not in str(x) for x in brand_agg_filter) and brand_agg_filter
-    assert "attr__size" in body["aggs"]
+    assert post[0]["nested"]["path"] == "attrs"
+    assert "attr__size" in body["aggs"] and "brands" not in body["aggs"]
+
+
+def test_store_names_are_searchable() -> None:
+    body = build_search(SearchParams(q="zamzam"))
+    assert "store_names^3" in str(body["query"])
 
 
 @pytest.mark.parametrize(

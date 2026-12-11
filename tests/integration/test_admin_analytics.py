@@ -1,4 +1,4 @@
-"""Phase 8: audit log, RBAC/user admin, analytics dashboards, brand/category admin, readiness."""
+"""Phase 8: audit log, RBAC/user admin, analytics dashboards, category admin, readiness."""
 
 import uuid
 from typing import Any
@@ -8,9 +8,7 @@ from sqlalchemy import select
 
 from app.modules.analytics.rollup import rollup_daily
 from app.modules.audit.models import AuditLog
-from app.modules.catalog.models import Brand, Product
 from app.modules.ranking.engine import RankingEngine
-from tests.conftest import pending_index_ids
 from tests.integration.test_catalog import _products_for, _provider, _sync_and_normalize
 
 API = "/api/v1"
@@ -191,38 +189,14 @@ async def test_analytics_dashboards(
     assert (await client.get(f"{API}/admin/analytics", headers=customer)).status_code == 403
 
 
-async def test_brand_merge_and_category_rename(
+async def test_category_rename(
     sessionmaker: Any, client: AsyncClient, admin_headers: dict[str, str], sent_tasks: list[Any]
 ) -> None:
     pid = await _provider(sessionmaker, product_count=2, catalog_seed=972_000, id_prefix="BRD")
     await _sync_and_normalize(sessionmaker, pid)
-    p1, p2 = await _products_for(sessionmaker, pid)
-    async with sessionmaker() as s:
-        dup = Brand(name="Audionic Pakistan", slug=f"audionic-pk-{uuid.uuid4().hex[:6]}")
-        s.add(dup)
-        await s.flush()
-        (await s.get(Product, p1.id)).brand_id = dup.id
-        target_id = (await s.get(Product, p2.id)).brand_id
-        await s.commit()
-        dup_id = dup.id
-
-    assert (
-        await client.post(
-            f"{API}/admin/brands/{dup_id}/merge", headers=admin_headers, json={"into_brand_id": str(dup_id)}
-        )
-    ).status_code == 400
-    merged = await client.post(
-        f"{API}/admin/brands/{dup_id}/merge", headers=admin_headers, json={"into_brand_id": str(target_id)}
-    )
-    assert merged.status_code == 200
-    async with sessionmaker() as s:
-        assert (await s.get(Product, p1.id)).brand_id == target_id
-        assert await s.get(Brand, dup_id) is None
-    assert str(p1.id) in pending_index_ids()
-
-    cat_id = p1.category_id
+    p1, _ = await _products_for(sessionmaker, pid)
     renamed = await client.patch(
-        f"{API}/admin/categories/{cat_id}", headers=admin_headers, json={"name": "Renamed"}
+        f"{API}/admin/categories/{p1.category_id}", headers=admin_headers, json={"name": "Renamed"}
     )
     assert renamed.status_code == 200 and renamed.json()["name"] == "Renamed"
 

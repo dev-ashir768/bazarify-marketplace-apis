@@ -20,7 +20,7 @@ from app.modules.search.service import SearchService
 from tests.integration.test_catalog import _products_for, _provider, _sync_and_normalize
 
 API = "/api/v1"
-SEED = 800_000  # products "Brand Gadget 800000".."800011"; every 4th has sizes S/M/L
+SEED = 800_000  # products "<Maker> Gadget 800000".."800011"; every 4th has sizes S/M/L
 _CATALOG: dict[str, Any] = {}
 
 
@@ -69,16 +69,6 @@ async def test_typo_tolerant_and_code_search(
 async def test_filters_sort_and_facets(sessionmaker: Any, os_client: AsyncOpenSearch, catalog: Any) -> None:
     everything = await _search(sessionmaker, os_client, catalog)
     assert everything.total == 12 and everything.facets is not None
-    brand_counts = {b.value: b.count for b in everything.facets.brands}
-    assert sum(brand_counts.values()) == 12
-
-    one_brand = next(iter(brand_counts))
-    filtered = await _search(sessionmaker, os_client, catalog, brands=[one_brand])
-    assert filtered.total == brand_counts[one_brand]
-    assert all(i.brand and i.brand.slug == one_brand for i in filtered.items)
-    # Multi-select: brand facet still shows the other brands' counts.
-    assert {b.value: b.count for b in filtered.facets.brands} == brand_counts
-
     root = everything.items[0].category.path.split("/")[0]
     by_cat = await _search(sessionmaker, os_client, catalog, category=root)
     assert 0 < by_cat.total <= 12 and all(i.category.path.startswith(root) for i in by_cat.items)
