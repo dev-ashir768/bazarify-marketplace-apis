@@ -252,10 +252,9 @@ class SourceService:
             raise ConflictError("Vendor already imported; change its stores instead")
         stores = self._selected(v, store_ids)
         svc = ProviderService(ProviderRepository(self.s))
-        code = f"{source.code}_{v.external_id.lower().replace('-', '_')}"[:50]
+        # Bazarify assigns BZ-V-0001…; Orio/external id stays in credentials.acno only.
         out = await svc.create(
             ProviderCreate(
-                code=code,
                 name=(name or v.name)[:200],
                 adapter_key=source.adapter_key,
                 allowed_image_domains=IMAGE_DOMAINS.get(source.adapter_key, []),

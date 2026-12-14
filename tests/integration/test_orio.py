@@ -172,6 +172,11 @@ async def test_directory_import_and_sync(
     )
     assert r.status_code == 201, r.text
     pid, job_id = uuid.UUID(r.json()["provider_id"]), uuid.UUID(r.json()["job_id"])
+    async with sessionmaker() as s:
+        from app.modules.providers.models import Provider
+
+        imported = await s.get(Provider, pid)
+        assert imported is not None and imported.code.startswith("BZ-V-")
     assert any(n.endswith("run_sync_job") for n, *_ in sent_tasks)
     again = await client.post(f"{API}/{sid}/vendors/{vid}/import", headers=h, json={"store_ids": []})
     assert again.status_code == 409

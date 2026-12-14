@@ -60,18 +60,15 @@ class Provider(TimestampMixin, Base):
     __tablename__ = "providers"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    code: Mapped[str] = mapped_column(String(50), unique=True)  # stable slug, e.g. "acme_3pl"
+    code: Mapped[str] = mapped_column(String(50), unique=True)
     name: Mapped[str] = mapped_column(String(200))
-    adapter_key: Mapped[str] = mapped_column(String(50))  # key in the adapter registry
+    adapter_key: Mapped[str] = mapped_column(String(50))
     base_url: Mapped[str | None] = mapped_column(String(500))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    # COD delivery fee charged once per order for this vendor's part (each vendor ships separately).
     delivery_fee: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), server_default="0")
 
-    # Schedule
     sync_interval_minutes: Mapped[int] = mapped_column(Integer, default=60)
     full_sync_interval_hours: Mapped[int] = mapped_column(Integer, default=24)
-    # Image downloads are restricted to these hosts (SSRF protection, SRS 8.1 / 20)
     allowed_image_domains: Mapped[list[str]] = mapped_column(JSONB, default=list)
 
     # Sync state

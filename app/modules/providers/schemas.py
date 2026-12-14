@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -8,9 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.modules.providers.adapters.registry import registered_adapters
 from app.modules.providers.models import SyncStatus, SyncTrigger, SyncType
 
+# Auto-assigned Bazarify codes, or a legacy/manual slug (tests + rare admin creates).
+_PROVIDER_CODE = re.compile(r"^(BZ-V-\d{4,6}|[a-z0-9_]{2,50})$")
+
 
 class ProviderCreate(BaseModel):
-    code: str = Field(pattern=r"^[a-z0-9_]{2,50}$")
+    """`code` is optional: omit it and the API allocates the next `BZ-V-0001` style id."""
+
+    code: str | None = Field(default=None, max_length=50)
     name: str = Field(min_length=1, max_length=200)
     adapter_key: str
     base_url: str | None = Field(default=None, max_length=500)
@@ -19,6 +25,15 @@ class ProviderCreate(BaseModel):
     full_sync_interval_hours: int = Field(default=24, ge=1)
     allowed_image_domains: list[str] = Field(default_factory=list)
     delivery_fee: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+
+    @field_validator("code")
+    @classmethod
+    def _code_shape(cls, v: str | None) -> str | None:
+        if v is None or v == "":
+            return None
+        if not _PROVIDER_CODE.match(v):
+            raise ValueError("code must be BZ-V-0001 or a lowercase slug (a-z0-9_)")
+        return v
 
     @field_validator("adapter_key")
     @classmethod

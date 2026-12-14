@@ -85,7 +85,7 @@ POST /admin/sources/{id}/refresh                      vendor directory (also dai
 GET  /admin/sources/{id}/vendors?has_products=true&q= vendors (name/id/store search), most products first
 GET  /admin/sources/{id}/vendors/{vid}?live=true      the vendor's stores (fresh counts)
 POST /admin/sources/{id}/vendors/{vid}/import {store_ids, delivery_fee, name?}
-     -> creates provider "orio_or_xxxxx" (adapter "orio") + first full sync of those stores
+     -> creates provider "BZ-V-0001" (adapter "orio"; Orio acno in credentials) + first full sync of those stores
 PUT  /admin/sources/{id}/vendors/{vid}/stores {store_ids}   change stores (removed stores' products go)
 POST /admin/sources/{id}/vendors/{vid}/sync                 sync now
 PATCH /admin/sources/{id} {token}                     rotate token (also updates imported vendors)

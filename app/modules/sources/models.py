@@ -3,8 +3,8 @@
 vendor_sources : one row per platform account (encrypted token).
 source_vendors : the platform's vendor directory, refreshed on demand. Admins browse it, look at
                  a vendor's stores, and import the vendor: that creates a normal provider
-                 (adapter "orio") syncing only the stores they enabled. `provider_id` links the
-                 directory entry to that provider.
+                 with a Bazarify code (BZ-V-0001…, adapter "orio") syncing only the stores they
+                 enabled. `provider_id` links the directory entry to that provider.
 """
 
 import uuid

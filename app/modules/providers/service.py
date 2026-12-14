@@ -50,9 +50,12 @@ class ProviderService:
         return (await self._out([await self._get(provider_id)]))[0]
 
     async def create(self, data: ProviderCreate) -> ProviderOut:
-        if await self.repo.get_by_code(data.code):
+        payload = data.model_dump()
+        code = payload.get("code") or await self.repo.next_code()
+        if await self.repo.get_by_code(code):
             raise ConflictError("Provider code already exists")
-        provider = await self.repo.add(Provider(**data.model_dump()))
+        payload["code"] = code
+        provider = await self.repo.add(Provider(**payload))
         return (await self._out([provider]))[0]
 
     async def update(self, provider_id: uuid.UUID, data: ProviderUpdate) -> ProviderOut:

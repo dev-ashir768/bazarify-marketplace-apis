@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +27,12 @@ class ProviderRepository:
 
     async def get_by_code(self, code: str) -> Provider | None:
         return await self.session.scalar(select(Provider).where(Provider.code == code))
+
+    async def next_code(self) -> str:
+        """Allocate the next Bazarify provider code (BZ-V-0001…). Uses a DB sequence."""
+        n = await self.session.scalar(text("SELECT nextval('provider_code_seq')"))
+        assert n is not None
+        return f"BZ-V-{int(n):04d}"
 
     async def list_all(self) -> Sequence[Provider]:
         return (await self.session.scalars(select(Provider).order_by(Provider.name))).all()
