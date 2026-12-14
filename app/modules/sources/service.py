@@ -260,7 +260,7 @@ class SourceService:
                 adapter_key=source.adapter_key,
                 allowed_image_domains=IMAGE_DOMAINS.get(source.adapter_key, []),
                 delivery_fee=delivery_fee,
-                sync_interval_minutes=360,  # no incremental API: full refresh, a few times a day
+                sync_interval_minutes=360,
                 full_sync_interval_hours=6,
             )
         )
