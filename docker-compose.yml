@@ -21,6 +21,8 @@ services:
     restart: "no"
   api:
     <<: *app
+    ports:
+      - "${API_HOST_BIND:-127.0.0.1}:${API_HOST_PORT:-8003}:8000"
     volumes:
       - image-cache:/data/image-cache
       - review-images:/data/review-images
