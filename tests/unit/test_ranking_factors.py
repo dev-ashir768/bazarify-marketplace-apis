@@ -21,6 +21,8 @@ def test_all_factors_normalized_0_to_1() -> None:
             purchases_30d=99,
             max_purchases=99,
             price_percentile=0,
+            rating_percentile=0,
+            review_percentile=0,
             in_stock=True,
             offer_count=10,
             image_quality="approved",
@@ -31,9 +33,11 @@ def test_all_factors_normalized_0_to_1() -> None:
             age_days=0,
         ),
     ]
+    ml_only = {"rating_vs_category", "review_confidence_vs_category"}
     for inputs in extremes:
         f = compute_factors(inputs)
-        assert set(f) == set(FACTORS)
+        assert set(FACTORS).issubset(f)
+        assert ml_only.issubset(f)
         assert all(0 <= v <= 1 for v in f.values()), f
 
 
@@ -45,6 +49,28 @@ def test_factor_shapes() -> None:
     assert compute_factors(FactorInputs(in_stock=True, offer_count=3))["availability"] == 1.0
     assert compute_factors(FactorInputs(price_percentile=None))["price_competitiveness"] == 0.5  # unknown
     assert compute_factors(FactorInputs(image_quality="degraded"))["image_quality"] == 0.5
+
+
+def test_category_relative_quality_factors() -> None:
+    f = compute_factors(FactorInputs(rating_percentile=0.0, review_percentile=0.25))
+    assert f["rating_vs_category"] == 1.0
+    assert f["review_confidence_vs_category"] == 0.75
+    # Absolute rule factors still present and unchanged in meaning.
+    assert "rating" in f and "review_confidence" in f
+    assert compute_factors(FactorInputs(rating_percentile=None, review_percentile=None))[
+        "rating_vs_category"
+    ] == 0.5
+    assert compute_factors(FactorInputs(rating_percentile=None))["review_confidence_vs_category"] == 0.5
+
+
+def test_weighted_score_ignores_ml_only_keys() -> None:
+    factors = compute_factors(FactorInputs(rating_adjusted=5, rating_percentile=0.0, in_stock=True))
+    assert "rating_vs_category" in factors
+    score, contributions = weighted_score(factors, DEFAULT_WEIGHTS)
+    assert "rating_vs_category" not in contributions
+    assert "review_confidence_vs_category" not in contributions
+    assert set(contributions) == set(FACTORS)
+    assert sum(contributions.values()) == pytest.approx(score, abs=1e-3)
 
 
 def test_weighted_score_is_explainable() -> None:

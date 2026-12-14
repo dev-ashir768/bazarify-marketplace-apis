@@ -1,8 +1,9 @@
 """Learned ranking signal: predicts view -> cart/purchase conversion from product quality factors.
 
 Model    : weighted logistic regression (numpy, Newton/IRLS with L2), one row per product.
-Features : only factors that do NOT come from engagement (rating, reviews, price, availability,
-           image, freshness). Training on popularity/sales would just teach "popular is popular".
+Features : only factors that do NOT come from engagement (category-relative rating/reviews,
+           price, availability, image, freshness). Training on popularity/sales would just
+           teach "popular is popular".
 Target   : successes = carts + purchases (30 d), trials = views (30 d).
 Guards   : - not trained without enough data (products with views, conversions),
            - a model must beat the constant-rate baseline on a held-out 20% (log-loss) to be
@@ -31,11 +32,11 @@ from app.modules.system.models import SystemSetting
 log = get_logger(__name__)
 
 KIND = "ranking_ml"
-VERSION = "logreg-v1"
+VERSION = "logreg-v2"
 SETTINGS_KEY = "ranking_ml"
 FEATURES = (
-    "rating",
-    "review_confidence",
+    "rating_vs_category",
+    "review_confidence_vs_category",
     "price_competitiveness",
     "availability",
     "image_quality",

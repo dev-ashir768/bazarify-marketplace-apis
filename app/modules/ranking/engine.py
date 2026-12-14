@@ -42,7 +42,7 @@ INPUTS_SQL = text(
            coalesce(ps.purchases_30d, 0) AS purchases_30d,
            coalesce(ps.views_30d, 0) AS views_30d, coalesce(ps.clicks_30d, 0) AS clicks_30d,
            coalesce(ps.carts_30d, 0) AS carts_30d, coalesce(ps.wishlist_adds_30d, 0) AS wishlist_30d,
-           pr.price_pct, img.quality_status AS image_status
+           pr.price_pct, rp.rating_pct, rp.review_pct, img.quality_status AS image_status
     FROM products p
     LEFT JOIN categories c ON c.id = p.category_id
     LEFT JOIN rating_aggregates ra ON ra.product_id = p.id
@@ -55,6 +55,25 @@ INPUTS_SQL = text(
         WHERE status = 'active' AND min_price IS NOT NULL
           AND category_id IN (SELECT category_id FROM products WHERE id IN :ids)
     ) pr ON pr.id = p.id
+    LEFT JOIN (
+        SELECT p2.id,
+               CASE WHEN count(*) OVER (PARTITION BY p2.category_id) > 1
+                    THEN percent_rank() OVER (
+                        PARTITION BY p2.category_id
+                        ORDER BY coalesce(ra2.rating_adjusted, 0) DESC
+                    )
+               END AS rating_pct,
+               CASE WHEN count(*) OVER (PARTITION BY p2.category_id) > 1
+                    THEN percent_rank() OVER (
+                        PARTITION BY p2.category_id
+                        ORDER BY coalesce(ra2.review_count, 0) DESC
+                    )
+               END AS review_pct
+        FROM products p2
+        LEFT JOIN rating_aggregates ra2 ON ra2.product_id = p2.id
+        WHERE p2.status = 'active'
+          AND p2.category_id IN (SELECT category_id FROM products WHERE id IN :ids)
+    ) rp ON rp.id = p.id
     LEFT JOIN LATERAL (
         SELECT quality_status FROM product_images i
         WHERE i.product_id = p.id AND i.is_active AND i.duplicate_of_id IS NULL
@@ -150,6 +169,8 @@ class RankingEngine:
                 purchases_30d=int(r["purchases_30d"]),
                 max_purchases=int(maxes[1]),
                 price_percentile=float(r["price_pct"]) if r["price_pct"] is not None else None,
+                rating_percentile=float(r["rating_pct"]) if r["rating_pct"] is not None else None,
+                review_percentile=float(r["review_pct"]) if r["review_pct"] is not None else None,
                 in_stock=bool(r["in_stock"]),
                 offer_count=int(r["offer_count"]),
                 image_quality=_image_quality(r["image_status"]),
