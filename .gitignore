@@ -9,7 +9,8 @@ wheels/
 # Virtual environments
 .venv
 
-.env
+.env*
+!.env.example
 var/
 .pytest_cache/
 .mypy_cache/
