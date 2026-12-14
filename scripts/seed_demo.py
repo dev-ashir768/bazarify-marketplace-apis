@@ -6,6 +6,7 @@
 For admin + menus only, use `make seed` (scripts/seed.py). Never run against production.
 Uses the `mock` adapter (fake products, fake vendor order API).
 """
+
 import asyncio
 import random
 import secrets

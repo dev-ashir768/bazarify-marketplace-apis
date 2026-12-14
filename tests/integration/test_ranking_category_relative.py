@@ -1,4 +1,5 @@
 """Category-relative rating/review factors written at rank recompute."""
+
 import uuid
 from typing import Any
 
@@ -17,9 +18,7 @@ async def test_engine_stores_category_relative_quality(sessionmaker: Any) -> Non
 
     async with sessionmaker() as s:
         # Same category so percent_rank has peers to compare.
-        cat = (
-            await s.execute(text("SELECT category_id FROM products WHERE id = :a"), {"a": a})
-        ).scalar_one()
+        cat = (await s.execute(text("SELECT category_id FROM products WHERE id = :a"), {"a": a})).scalar_one()
         await s.execute(text("UPDATE products SET category_id = :c WHERE id = :b"), {"c": cat, "b": b})
         await s.execute(
             text(

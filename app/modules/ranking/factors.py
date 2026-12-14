@@ -87,9 +87,7 @@ def compute_factors(i: FactorInputs) -> dict[str, float]:
         "freshness": math.exp(-max(0.0, i.age_days) / 90),
         # ML-only (not in FACTORS / rule weights): peers within the product's category.
         "rating_vs_category": 0.5 if i.rating_percentile is None else 1 - i.rating_percentile,
-        "review_confidence_vs_category": (
-            0.5 if i.review_percentile is None else 1 - i.review_percentile
-        ),
+        "review_confidence_vs_category": (0.5 if i.review_percentile is None else 1 - i.review_percentile),
     }
     return {k: round(v, 4) for k, v in factors.items()}
 
@@ -99,9 +97,7 @@ def weighted_score(factors: dict[str, float], weights: dict[str, float]) -> tupl
     total = sum(w for f, w in weights.items() if f in FACTORS and w > 0)
     if total <= 0:
         return 0.0, {f: 0.0 for f in FACTORS}
-    contributions = {
-        f: round(weights.get(f, 0) * float(factors.get(f, 0.0)) / total, 4) for f in FACTORS
-    }
+    contributions = {f: round(weights.get(f, 0) * float(factors.get(f, 0.0)) / total, 4) for f in FACTORS}
     return round(sum(contributions.values()), 4), contributions
 
 

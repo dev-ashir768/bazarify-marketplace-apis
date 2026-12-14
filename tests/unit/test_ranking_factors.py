@@ -57,9 +57,10 @@ def test_category_relative_quality_factors() -> None:
     assert f["review_confidence_vs_category"] == 0.75
     # Absolute rule factors still present and unchanged in meaning.
     assert "rating" in f and "review_confidence" in f
-    assert compute_factors(FactorInputs(rating_percentile=None, review_percentile=None))[
-        "rating_vs_category"
-    ] == 0.5
+    assert (
+        compute_factors(FactorInputs(rating_percentile=None, review_percentile=None))["rating_vs_category"]
+        == 0.5
+    )
     assert compute_factors(FactorInputs(rating_percentile=None))["review_confidence_vs_category"] == 0.5
 
 

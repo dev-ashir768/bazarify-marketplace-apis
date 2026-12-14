@@ -106,9 +106,7 @@ async def seed_menus() -> int:
         async with sm() as s:
             existing = {m.key: m for m in await s.scalars(select(Menu))}
 
-            async def ensure(
-                items: list[tuple], parent_id: uuid.UUID | None
-            ) -> None:
+            async def ensure(items: list[tuple], parent_id: uuid.UUID | None) -> None:
                 nonlocal added
                 for i, (key, title, icon, path, perm, children) in enumerate(items):
                     menu = existing.get(key)

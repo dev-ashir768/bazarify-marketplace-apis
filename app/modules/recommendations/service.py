@@ -187,7 +187,8 @@ class RecommendationService:
             trending = await self.trending(None, limit)
             for pid in trending:
                 self._note(signals, pid, fallback="trending")
-            popular_fill = [p for p in await self.popular(None, limit, set(trending)) if p not in set(trending)]
+            exclude = set(trending)
+            popular_fill = [p for p in await self.popular(None, limit, exclude) if p not in exclude]
             for pid in popular_fill:
                 self._note(signals, pid, fallback="popular")
             return trending + popular_fill, "cold_start", signals
