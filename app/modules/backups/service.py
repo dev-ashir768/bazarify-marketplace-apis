@@ -23,6 +23,7 @@ from app.core.exceptions import AppError, AuthenticationError, NotFoundError
 from app.core.redis import get_redis
 
 LINK_TTL = timedelta(minutes=10)
+STALE_REQUEST_TTL = timedelta(minutes=2)
 TOKEN_TYPE = "backup_download"
 NAME_RE = re.compile(r"^(daily|weekly)/(\d{8}T\d{6}Z)$")
 BACKUP_FILES = ("db.dump", "review-images.tgz", "SHA256SUMS")
@@ -82,8 +83,26 @@ def list_backups() -> list[BackupInfo]:
     return sorted(out, key=lambda b: (b.created_at, b.kind), reverse=True)
 
 
+def _purge_stale_requests() -> int:
+    """Drop request files the backup service never picked up (e.g. local dev without that container)."""
+    folder = _root() / ".requests"
+    if not folder.is_dir():
+        return 0
+    cutoff = datetime.now(UTC).timestamp() - STALE_REQUEST_TTL.total_seconds()
+    removed = 0
+    for path in folder.glob("*.req"):
+        try:
+            if path.stat().st_mtime < cutoff:
+                path.unlink(missing_ok=True)
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def request_backup() -> int:
     """Ask the backup service for a backup now. Returns the number of pending requests."""
+    _purge_stale_requests()
     folder = _root() / ".requests"
     try:
         folder.mkdir(parents=True, exist_ok=True)
@@ -94,6 +113,7 @@ def request_backup() -> int:
 
 
 def pending_requests() -> int:
+    _purge_stale_requests()
     folder = _root() / ".requests"
     return len(list(folder.glob("*.req"))) if folder.is_dir() else 0
 

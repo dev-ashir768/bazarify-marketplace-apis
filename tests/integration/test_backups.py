@@ -91,3 +91,19 @@ def test_public_urls_are_absolute_when_configured(monkeypatch: pytest.MonkeyPatc
     assert media_url(image, "medium") == f"/api/v1/media/{image}/medium"  # dev: relative
     monkeypatch.setattr(get_settings(), "public_api_url", "https://api.bazarify.app/")
     assert media_url(image, "medium") == f"https://api.bazarify.app/api/v1/media/{image}/medium"
+
+
+def test_stale_backup_requests_are_purged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.modules.backups import service
+
+    monkeypatch.setattr(get_settings(), "backups_dir", str(tmp_path))
+    req = tmp_path / ".requests"
+    req.mkdir()
+    stale = req / "old.req"
+    stale.touch()
+    import os
+
+    old = datetime.now(UTC).timestamp() - service.STALE_REQUEST_TTL.total_seconds() - 10
+    os.utime(stale, (old, old))
+    assert service.pending_requests() == 0
+    assert not stale.exists()
