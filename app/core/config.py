@@ -86,6 +86,7 @@ class Settings(BaseSettings):
     smtp_ssl: bool = False
     frontend_url: str = "https://bazarify.app"
     portal_url: str = "https://portal.bazarify.app"  # staff password-reset links go here
+    revalidate_secret: SecretStr | None = None
 
     # Data retention in days per table (0 = keep forever, the default). The business decides the
     # values; app/modules/system/retention.py enforces safe minimums.

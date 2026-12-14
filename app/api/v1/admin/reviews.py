@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func, select
 
 from app.core.deps import SessionDep, require_permission
+from app.core.website_cache import CATALOG, PRODUCT, REVIEWS, notify_website_revalidate
 from app.modules.reviews.models import ModerationLog, ReportStatus, Review, ReviewReport, ReviewStatus
 from app.modules.reviews.schemas import (
     AdminReviewOut,
@@ -63,6 +64,7 @@ async def moderate(
     out = (await _admin_out(svc, [review]))[0]
     await session.commit()
     enqueue_search_index(svc.touched_products)
+    notify_website_revalidate([REVIEWS, CATALOG, PRODUCT])
     return out
 
 
@@ -99,6 +101,7 @@ async def resolve_report(
     out = ReportOut.model_validate(report)
     await session.commit()
     enqueue_search_index(svc.touched_products)
+    notify_website_revalidate([REVIEWS, CATALOG, PRODUCT])
     return out
 
 

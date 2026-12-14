@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 
 from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import NotFoundError
+from app.core.website_cache import CATALOG, PRODUCT, STORES, notify_website_revalidate
 from app.modules.catalog.models import Category
 from app.modules.stores.models import ProviderStoreMapping, Store, StoreStatus
 from app.modules.stores.service import (
@@ -127,4 +128,9 @@ async def update_store(
     out = await _out(session, store)
     await session.commit()
     enqueue_search_index(touched)
+    # Store strip is hours-cached; hide/show also drops products from listings/PDP caches.
+    tags = [STORES]
+    if data.hidden is not None or touched:
+        tags.extend([CATALOG, PRODUCT])
+    notify_website_revalidate(tags)
     return out

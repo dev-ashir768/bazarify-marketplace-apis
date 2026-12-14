@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from app.core.config import get_settings
 from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import AppError
+from app.core.website_cache import BANNERS, notify_website_revalidate
 from app.modules.content.models import BannerPlacement
 from app.modules.content.schemas import AdminBannerOut, BannerFields, BannerSizeRule, BannerUpdate
 from app.modules.content.service import SIZE_RULES, BannerService, to_admin
@@ -72,6 +73,7 @@ async def create_banner(
         raise AppError(exc.errors()[0]["msg"].removeprefix("Value error, ")) from None
     banner = await BannerService(session).create(fields, await _read_upload(file))
     await session.commit()
+    notify_website_revalidate([BANNERS])
     return to_admin(banner)
 
 
@@ -81,6 +83,7 @@ async def update_banner(
 ) -> AdminBannerOut:
     banner = await BannerService(session).update(banner_id, data)
     await session.commit()
+    notify_website_revalidate([BANNERS])
     return to_admin(banner)
 
 
@@ -94,6 +97,7 @@ async def replace_banner_image(
 ) -> AdminBannerOut:
     banner = await BannerService(session).replace_image(banner_id, await _read_upload(file), placement)
     await session.commit()
+    notify_website_revalidate([BANNERS])
     return to_admin(banner)
 
 
@@ -101,4 +105,5 @@ async def replace_banner_image(
 async def delete_banner(banner_id: uuid.UUID, _: CanManage, session: SessionDep) -> Response:
     await BannerService(session).delete(banner_id)
     await session.commit()
+    notify_website_revalidate([BANNERS])
     return Response(status_code=status.HTTP_204_NO_CONTENT)

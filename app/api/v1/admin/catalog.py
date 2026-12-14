@@ -8,6 +8,7 @@ from sqlalchemy import select
 from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.core.text import slugify
+from app.core.website_cache import CATALOG, CATEGORIES, PRODUCT, notify_website_revalidate
 from app.modules.catalog.models import Category, MatchStatus, Product, ProductStatus
 from app.modules.catalog.repository import CatalogRepository
 from app.modules.catalog.schemas import (
@@ -76,6 +77,7 @@ async def bulk_category(data: BulkCategoryIn, _: CanManage, session: SessionDep)
     ids = await _svc(session).bulk_set_category(data.product_ids, data.category_id)
     await session.commit()
     enqueue_search_index(ids)
+    notify_website_revalidate([CATALOG, PRODUCT])
     return BulkResult(updated=len(ids))
 
 
@@ -91,6 +93,7 @@ async def update_product(
     out = await _svc(session).update_admin(product_id, data)
     await session.commit()
     enqueue_search_index([product_id])
+    notify_website_revalidate([CATALOG, PRODUCT])
     return out
 
 
@@ -143,6 +146,7 @@ async def approve_match(
     await session.commit()
     enqueue_search_index([out.source_product.id, out.target_product.id])
     celery_app.send_task(SYNC_IMAGES_TASK, args=[[str(out.target_product.id)]])  # moved offer's images
+    notify_website_revalidate([CATALOG, PRODUCT])
     return out
 
 
@@ -182,6 +186,7 @@ async def create_category(data: CategoryIn, _: CanManage, session: SessionDep) -
     await session.flush()
     out = CategoryOut.model_validate(category)
     await session.commit()
+    notify_website_revalidate([CATEGORIES])
     return out
 
 
@@ -202,6 +207,7 @@ async def delete_category(category_id: uuid.UUID, _: CanManage, session: Session
     await session.delete(category)
     await session.commit()
     enqueue_search_index([p.id for p in products])
+    notify_website_revalidate([CATEGORIES, CATALOG, PRODUCT])
 
 
 @router.patch("/categories/{category_id}", response_model=CategoryOut)
@@ -221,4 +227,5 @@ async def rename_category(
     ids = list(await session.scalars(select(Product.id).where(Product.category_id.in_(paths))))
     await session.commit()
     enqueue_search_index(ids)
+    notify_website_revalidate([CATEGORIES, CATALOG])
     return out
