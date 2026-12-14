@@ -5,12 +5,14 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.modules.tracking.models import EventSource, EventType
 
-# Client-reported events. Purchases and reviews are recorded server-side only.
+# Client-reported events. Purchases and reviews stay server-side only.
 CLIENT_EVENT_TYPES = {
     EventType.VIEW,
     EventType.CLICK,
     EventType.ADD_TO_CART,
     EventType.REMOVE_FROM_CART,
+    EventType.WISHLIST_ADD,
+    EventType.WISHLIST_REMOVE,
 }
 
 

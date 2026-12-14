@@ -41,7 +41,14 @@ def _run(fn: Any) -> Any:
 
 @celery_app.task(name=PREFIX + "refresh_product_stats")  # type: ignore[untyped-decorator]
 def refresh_product_stats_task() -> int:
-    result: int = _run(refresh_product_stats)
+    """Refresh 30d engagement stats and keep daily analytics rollups warm."""
+
+    async def _go(s: Any) -> int:
+        n = await refresh_product_stats(s)
+        await rollup_daily(s, 2)
+        return n
+
+    result: int = _run(_go)
     return result
 
 
