@@ -154,9 +154,29 @@ class RecommendationService:
             ids += [p for p in await self.similar(product_id, limit) if p not in ids and p != product_id]
         return ids[:limit]
 
+    @staticmethod
+    def _note(signals: dict[uuid.UUID, dict[str, Any]], pid: uuid.UUID, **fields: Any) -> None:
+        bucket = signals.setdefault(pid, {})
+        if "related_to" in fields:
+            prev = list(bucket.get("related_to") or [])
+            for x in fields.pop("related_to"):
+                sx = str(x)
+                if sx not in prev:
+                    prev.append(sx)
+            bucket["related_to"] = prev
+        bucket.update({k: v for k, v in fields.items() if v is not None})
+
     async def personalized(
         self, user_id: uuid.UUID | None, owner: str | None, limit: int
     ) -> tuple[list[uuid.UUID], str]:
+        ids, kind, _ = await self.personalized_preview(user_id, owner, limit)
+        return ids, kind
+
+    async def personalized_preview(
+        self, user_id: uuid.UUID | None, owner: str | None, limit: int
+    ) -> tuple[list[uuid.UUID], str, dict[uuid.UUID, dict[str, Any]]]:
+        """Same as personalized, plus per-product attribution for admin preview."""
+        signals: dict[uuid.UUID, dict[str, Any]] = {}
         history = await TrackingService(self.s).recently_viewed(owner, 20)
         if user_id:
             history += list(
@@ -165,7 +185,12 @@ class RecommendationService:
         seen = set(history)
         if not history:
             trending = await self.trending(None, limit)
-            return trending + [p for p in await self.popular(None, limit, set(trending))], "cold_start"
+            for pid in trending:
+                self._note(signals, pid, fallback="trending")
+            popular_fill = [p for p in await self.popular(None, limit, set(trending)) if p not in set(trending)]
+            for pid in popular_fill:
+                self._note(signals, pid, fallback="popular")
+            return trending + popular_fill, "cold_start", signals
 
         # 1) Collaborative: products related to what you looked at, recent items weigh more.
         scores: defaultdict[uuid.UUID, float] = defaultdict(float)
@@ -179,6 +204,7 @@ class RecommendationService:
             ):
                 if rel[0] not in seen:
                     scores[rel[0]] += weight * float(rel[1])
+                    self._note(signals, rel[0], related_to=[pid])
 
         # 2) Content affinity: your most viewed categories, best-ranked products there.
         cats = Counter(
@@ -200,8 +226,12 @@ class RecommendationService:
                 if cat is None:
                     continue
                 scores[pid] += 0.5 * (cats[cat] / total) + 0.3 * float(rank_score or 0)
+                self._note(signals, pid, category_affinity=str(cat), rank_score=float(rank_score or 0))
 
         ids = [p for p, _ in sorted(scores.items(), key=lambda kv: kv[1], reverse=True)[: limit * 2]]
         if len(ids) < limit:
-            ids += [p for p in await self.popular(None, limit, seen | set(ids))]
-        return ids, "personalized"
+            for p in await self.popular(None, limit, seen | set(ids)):
+                if p not in ids:
+                    ids.append(p)
+                    self._note(signals, p, fallback="popular")
+        return ids, "personalized", signals

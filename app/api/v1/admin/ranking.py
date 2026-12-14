@@ -2,6 +2,7 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.core.deps import SessionDep, require_permission
@@ -16,6 +17,14 @@ from app.modules.ranking.schemas import (
 )
 from app.modules.ranking.service import RankingRuleService
 from app.modules.recommendations.models import RecommendationResult
+from app.modules.recommendations.service import RecommendationService
+from app.modules.recommendations.settings import (
+    ForYouSettings,
+    ForYouSettingsUpdate,
+    get_for_you_settings,
+    set_for_you_settings,
+)
+from app.modules.search.client import get_client
 from app.modules.tracking.models import ProductStats
 from app.modules.users.models import User
 from app.workers.celery_app import celery_app
@@ -96,6 +105,37 @@ async def recommendation_status(_: CanRead, session: SessionDep) -> dict[str, An
             select(func.count()).where(ProductStats.popularity_score > 0)
         ),
         "stats_updated_at": stats_updated,
+        "for_you": (await get_for_you_settings(session)).model_dump(),
+    }
+
+
+@router.put("/recommendations/for-you", response_model=ForYouSettings)
+async def update_for_you(data: ForYouSettingsUpdate, _: CanManage, session: SessionDep) -> ForYouSettings:
+    out = await set_for_you_settings(session, data)
+    await session.commit()
+    return out
+
+
+class ForYouPreviewIn(BaseModel):
+    user_id: uuid.UUID | None = None
+    owner: str | None = None
+    limit: int | None = Field(default=None, ge=1, le=50)
+
+
+@router.post("/recommendations/for-you/preview")
+async def preview_for_you(data: ForYouPreviewIn, _: CanRead, session: SessionDep) -> dict[str, Any]:
+    cfg = await get_for_you_settings(session)
+    if not cfg.enabled:
+        return {"kind": "disabled", "items": [], "signals": {}}
+    limit = data.limit or cfg.default_limit
+    svc = RecommendationService(session, get_client())
+    ids, kind, signals = await svc.personalized_preview(data.user_id, data.owner, limit)
+    chosen = set(ids[:limit])
+    items = await svc.to_items(ids, limit)
+    return {
+        "kind": kind,
+        "items": items,
+        "signals": {str(k): v for k, v in signals.items() if k in chosen},
     }
 
 

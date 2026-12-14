@@ -16,6 +16,7 @@ from app.core.exceptions import NotFoundError
 from app.modules.catalog.models import Product, ProductStatus
 from app.modules.catalog.schemas import ProductListItem
 from app.modules.recommendations.service import RecommendationService
+from app.modules.recommendations.settings import get_for_you_settings
 from app.modules.search.client import get_client
 from app.modules.tracking.service import owner_key
 
@@ -43,6 +44,9 @@ async def _public_product(session: SessionDep, product_id: uuid.UUID) -> Product
 async def for_you(
     user: OptionalUser, session_id: VisitorSession, session: SessionDep, limit: Limit = 12
 ) -> RecommendationsOut:
+    cfg = await get_for_you_settings(session)
+    if not cfg.enabled:
+        return RecommendationsOut(kind="disabled", items=[])
     svc = _svc(session)
     ids, kind = await svc.personalized(
         user.id if user else None, owner_key(user.id if user else None, session_id), limit
