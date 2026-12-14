@@ -49,6 +49,8 @@ services:
     # Celery sync(4) + images(2), beat, backup, migrations: well under 200.
     command: ["postgres", "-c", "max_connections=200"]
     env_file: ${ENV_FILE:-.env}
+    ports:
+      - "127.0.0.1:5432:5432"
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
