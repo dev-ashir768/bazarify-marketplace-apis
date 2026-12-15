@@ -7,28 +7,33 @@
   <title>{{ brand }}</title>
 </head>
 <body style="margin:0;padding:0;background:#f3f6f9;font-family:Arial,Helvetica,sans-serif;color:#000000;-webkit-text-size-adjust:100%">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6f9">
+  <!--[if mso]><style type="text/css">table,td{font-family:Arial,Helvetica,sans-serif!important}</style><![endif]-->
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f6f9;border-collapse:collapse">
     <tr>
-      <td align="center" style="padding:32px 16px">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #d9dde3;border-radius:14px;overflow:hidden">
+      <td align="center" style="padding:28px 12px">
+        <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;background:#ffffff;border:1px solid #d9dde3;border-collapse:collapse">
+          {# Header / logo #}
           <tr>
-            <td style="padding:20px 28px;background:#ffffff;border-bottom:1px solid #d9dde3">
-              <a href="{{ frontend_url }}" style="text-decoration:none">
-                <img src="{{ logo_url }}" width="160" height="40" alt="{{ brand }}" style="display:block;border:0;height:40px;width:auto;max-width:160px">
+            <td align="left" style="padding:24px 28px 20px 28px;background:#ffffff">
+              <a href="{{ frontend_url }}" style="text-decoration:none;border:0">
+                <img src="{{ logo_url }}" width="150" alt="{{ brand }}" style="display:block;border:0;outline:none;text-decoration:none;height:auto;max-width:150px">
               </a>
             </td>
           </tr>
+          {# Brand accent bar #}
           <tr>
-            <td style="height:4px;background:#532093;font-size:0;line-height:0">&nbsp;</td>
+            <td style="padding:0;height:4px;line-height:4px;font-size:0;background:#532093">&nbsp;</td>
           </tr>
+          {# Body #}
           <tr>
-            <td style="padding:28px;font-size:15px;line-height:1.55;color:#000000">
+            <td style="padding:28px 28px 8px 28px;font-size:15px;line-height:1.6;color:#000000">
               {% block body %}{% endblock %}
             </td>
           </tr>
+          {# Footer #}
           <tr>
-            <td style="padding:18px 28px;background:#f3f6f9;border-top:1px solid #d9dde3;font-size:12px;line-height:1.5;color:#474747">
-              You received this email because of activity on {{ brand }}.
+            <td style="padding:20px 28px;background:#f3f6f9;border-top:1px solid #d9dde3;font-size:12px;line-height:1.55;color:#474747">
+              You received this email because of activity on {{ brand }}.<br>
               <a href="{{ frontend_url }}" style="color:#532093;text-decoration:none">{{ frontend_url | replace('https://', '') | replace('http://', '') }}</a>
             </td>
           </tr>
