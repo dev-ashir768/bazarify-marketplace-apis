@@ -1,6 +1,7 @@
 # Production stack for the VPS. Requires a filled-in .env next to this file.
 x-app: &app
   build: { context: ., dockerfile: docker/Dockerfile }
+  dns: [8.8.8.8, 1.1.1.1]
   env_file: ${ENV_FILE:-.env}
   environment:
     DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
