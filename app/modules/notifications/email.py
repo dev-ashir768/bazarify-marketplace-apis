@@ -33,7 +33,13 @@ def _env() -> Environment:
 
 def render(template: str, context: dict[str, Any]) -> tuple[str, str, str]:
     """Returns (subject, text body, html body) for templates/<template>.{subject,txt,html}."""
-    ctx = {"brand": "Bazarify", "frontend_url": get_settings().frontend_url.rstrip("/"), **context}
+    frontend = get_settings().frontend_url.rstrip("/")
+    ctx = {
+        "brand": "Bazarify",
+        "frontend_url": frontend,
+        "logo_url": f"{frontend}/images/brand/logo-email.png",
+        **context,
+    }
     env = _env()
     subject = env.get_template(f"{template}.subject").render(ctx).strip()
     return (
