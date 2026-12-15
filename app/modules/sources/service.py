@@ -93,6 +93,8 @@ class SourceService:
     # --- Directory -----------------------------------------------------------------------------
     async def refresh(self, source: VendorSource) -> dict[str, int]:
         """Pull the whole vendor list + every vendor's stores from the platform."""
+        source.last_refresh_error = None
+        await self.s.flush()
         client = _client(source)
         try:
             brands = await client.brands()

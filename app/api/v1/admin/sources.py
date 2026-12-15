@@ -154,7 +154,9 @@ async def update_source(
 @router.post("/{source_id}/refresh", status_code=status.HTTP_202_ACCEPTED)
 async def refresh(source_id: uuid.UUID, _: CanSync, session: SessionDep) -> dict[str, str]:
     """Reload the vendor directory in the background (~1 min). Watch `last_refreshed_at`."""
-    await SourceService(session).get(source_id)
+    source = await SourceService(session).get(source_id)
+    source.last_refresh_error = None
+    await session.flush()
     return {"task_id": refresh_source.delay(str(source_id)).id}
 
 
