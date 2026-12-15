@@ -7,6 +7,7 @@ from typing import Any
 
 from app.core.db import worker_sessionmaker
 from app.core.logging import get_logger
+from app.core.website_cache import CATALOG, notify_website_revalidate
 from app.modules.analytics.rollup import rollup_daily
 from app.modules.images.cache import ImageCache
 from app.modules.images.settings import load_image_settings
@@ -60,6 +61,8 @@ def recompute_rankings(category_path: str | None = None) -> dict[str, int]:
 
     total, changed = _run(_go)
     enqueue_search_index(changed)  # only products whose score moved
+    if changed:
+        notify_website_revalidate([CATALOG])
     return {"products": total, "changed": len(changed)}
 
 

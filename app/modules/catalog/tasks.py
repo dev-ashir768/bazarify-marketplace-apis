@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy import or_, select
 
 from app.core.db import worker_sessionmaker
+from app.core.website_cache import CATALOG, CATEGORIES, PRODUCT, notify_website_revalidate
 from app.modules.catalog.normalizer import Normalizer, NormalizeStats
 from app.modules.providers import adapters as _adapters  # noqa: F401 - registers adapters
 from app.modules.providers.models import ProviderRawProduct
@@ -32,6 +33,8 @@ def normalize_provider(provider_id: str) -> dict[str, int]:
     for i in range(0, len(touched), IMAGE_SYNC_CHUNK):
         celery_app.send_task(SYNC_IMAGES_TASK, args=[touched[i : i + IMAGE_SYNC_CHUNK]])
     enqueue_search_index(touched)
+    if touched:
+        notify_website_revalidate([CATALOG, PRODUCT, CATEGORIES])
     return stats.as_dict()
 
 

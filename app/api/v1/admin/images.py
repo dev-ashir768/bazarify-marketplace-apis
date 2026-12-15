@@ -6,6 +6,7 @@ from sqlalchemy import func, select, update
 
 from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import AppError, NotFoundError
+from app.core.website_cache import CATALOG, PRODUCT, notify_website_revalidate
 from app.modules.catalog.models import Product
 from app.modules.images.cache import ImageCache
 from app.modules.images.models import ProcessingStatus, ProductImage, QualityStatus
@@ -121,6 +122,7 @@ async def update_image(
     out = ImageAdminOut.model_validate(img)
     await session.commit()
     enqueue_search_index([img.product_id])
+    notify_website_revalidate([CATALOG, PRODUCT])
     return out
 
 
@@ -153,4 +155,5 @@ async def reorder_images(
     out = [ImageAdminOut.model_validate(i) for i in sorted(images.values(), key=lambda i: i.sort_order)]
     await session.commit()
     enqueue_search_index([product_id])
+    notify_website_revalidate([CATALOG, PRODUCT])
     return out
