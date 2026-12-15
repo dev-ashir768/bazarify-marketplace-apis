@@ -164,6 +164,7 @@ async def test_search_api(client: AsyncClient, admin_headers: dict[str, str], ca
     body = st.json()
     assert st.status_code == 200 and body["available"] is True and body["rebuilding"] is False
     assert body["index_mapping_version"] == body["mapping_version"] and body["outdated"] is False
+    assert "read_only_blocked" in body and "unused_index_count" in body
     try:
         rx = await client.post(f"{API}/admin/search/reindex", headers=admin_headers)
         assert rx.status_code == 202
@@ -171,8 +172,43 @@ async def test_search_api(client: AsyncClient, admin_headers: dict[str, str], ca
         assert (await client.post(f"{API}/admin/search/reindex", headers=admin_headers)).status_code == 409
         st = await client.get(f"{API}/admin/search/status", headers=admin_headers)
         assert st.json()["rebuilding"] is True
+        assert (await client.post(f"{API}/admin/search/prune-indices", headers=admin_headers)).status_code == 409
     finally:
         sync_redis().delete(reindex_lock_key())
+
+
+async def test_clear_read_only_and_prune_unused(
+    client: AsyncClient, admin_headers: dict[str, str], os_client: AsyncOpenSearch, catalog: Any
+) -> None:
+    from app.modules.search.client import products_alias
+    from app.modules.search.index import index_body
+    from app.workers.dispatch import reindex_lock_key, sync_redis
+
+    sync_redis().delete(reindex_lock_key())
+    live = (await client.get(f"{API}/admin/search/status", headers=admin_headers)).json()["index"]
+    assert live
+
+    orphan = f"{products_alias()}-v0-orphan-test"
+    await os_client.indices.create(index=orphan, body=index_body())
+    await os_client.indices.put_settings(index=live, body={"index.blocks.read_only_allow_delete": True})
+
+    st = (await client.get(f"{API}/admin/search/status", headers=admin_headers)).json()
+    assert st["read_only_blocked"] is True
+    assert st["unused_index_count"] >= 1
+
+    cleared = await client.post(f"{API}/admin/search/clear-read-only", headers=admin_headers)
+    assert cleared.status_code == 200
+    assert cleared.json()["still_blocked"] is False
+
+    pruned = await client.post(f"{API}/admin/search/prune-indices", headers=admin_headers)
+    assert pruned.status_code == 200
+    body = pruned.json()
+    assert orphan in body["deleted"]
+    assert body["kept"] == live
+    assert not await os_client.indices.exists(index=orphan)
+
+    st = (await client.get(f"{API}/admin/search/status", headers=admin_headers)).json()
+    assert st["read_only_blocked"] is False
 
 
 async def test_indexing_is_batched_and_debounced(sent_tasks: list[Any]) -> None:

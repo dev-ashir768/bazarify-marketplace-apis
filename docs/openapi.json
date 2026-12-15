@@ -2287,6 +2287,96 @@
         "title": "Facets",
         "type": "object"
       },
+      "ForYouPreviewIn": {
+        "properties": {
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "title": "ForYouPreviewIn",
+        "type": "object"
+      },
+      "ForYouSettings": {
+        "properties": {
+          "default_limit": {
+            "default": 12,
+            "maximum": 48.0,
+            "minimum": 1.0,
+            "title": "Default Limit",
+            "type": "integer"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "title": "ForYouSettings",
+        "type": "object"
+      },
+      "ForYouSettingsUpdate": {
+        "properties": {
+          "default_limit": {
+            "anyOf": [
+              {
+                "maximum": 48.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Limit"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          }
+        },
+        "title": "ForYouSettingsUpdate",
+        "type": "object"
+      },
       "ForgotPasswordIn": {
         "properties": {
           "email": {
@@ -5316,6 +5406,7 @@
         "type": "object"
       },
       "ProviderCreate": {
+        "description": "`code` is optional: omit it and the API allocates the next `BZ-V-0001` style id.",
         "properties": {
           "adapter_key": {
             "title": "Adapter Key",
@@ -5341,9 +5432,16 @@
             "title": "Base Url"
           },
           "code": {
-            "pattern": "^[a-z0-9_]{2,50}$",
-            "title": "Code",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
           },
           "delivery_fee": {
             "anyOf": [
@@ -5383,7 +5481,6 @@
           }
         },
         "required": [
-          "code",
           "name",
           "adapter_key"
         ],
@@ -7104,10 +7201,20 @@
             "title": "Outdated",
             "type": "boolean"
           },
+          "read_only_blocked": {
+            "default": false,
+            "title": "Read Only Blocked",
+            "type": "boolean"
+          },
           "rebuilding": {
             "default": false,
             "title": "Rebuilding",
             "type": "boolean"
+          },
+          "unused_index_count": {
+            "default": 0,
+            "title": "Unused Index Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -12665,6 +12772,120 @@
         ]
       }
     },
+    "/api/v1/admin/recommendations/for-you": {
+      "put": {
+        "operationId": "update_for_you_api_v1_admin_recommendations_for_you_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForYouSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForYouSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update For You",
+        "tags": [
+          "admin: ranking & recommendations"
+        ]
+      }
+    },
+    "/api/v1/admin/recommendations/for-you/preview": {
+      "post": {
+        "operationId": "preview_for_you_api_v1_admin_recommendations_for_you_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForYouPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Preview For You Api V1 Admin Recommendations For You Preview Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview For You",
+        "tags": [
+          "admin: ranking & recommendations"
+        ]
+      }
+    },
     "/api/v1/admin/recommendations/recompute": {
       "post": {
         "description": "Refresh engagement stats, then related products (queued in that order).",
@@ -13449,6 +13670,84 @@
         "summary": "Set Role Permissions",
         "tags": [
           "admin: access & audit"
+        ]
+      }
+    },
+    "/api/v1/admin/search/clear-read-only": {
+      "post": {
+        "description": "Clear OpenSearch flood-stage write locks so indexing can write again.",
+        "operationId": "clear_search_read_only_api_v1_admin_search_clear_read_only_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Clear Search Read Only Api V1 Admin Search Clear Read Only Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Clear Search Read Only",
+        "tags": [
+          "admin: search"
+        ]
+      }
+    },
+    "/api/v1/admin/search/prune-indices": {
+      "post": {
+        "description": "Delete product indices that are not behind the live alias (frees OpenSearch disk).\n409 while a rebuild is queued or running \u2014 rebuild may still need the old index briefly.",
+        "operationId": "prune_search_indices_api_v1_admin_search_prune_indices_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Prune Search Indices Api V1 Admin Search Prune Indices Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Prune Search Indices",
+        "tags": [
+          "admin: search"
         ]
       }
     },

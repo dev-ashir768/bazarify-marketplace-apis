@@ -146,6 +146,8 @@ async def reindex_all(session: AsyncSession, client: AsyncOpenSearch) -> dict[st
 
 
 async def index_status(session: AsyncSession, client: AsyncOpenSearch) -> dict[str, Any]:
+    from app.modules.search.maintenance import read_only_blocked, unused_product_indices
+
     db_count = await session.scalar(
         select(func.count()).select_from(Product).where(Product.status.in_(SEARCHABLE_STATUSES))
     )
@@ -153,8 +155,16 @@ async def index_status(session: AsyncSession, client: AsyncOpenSearch) -> dict[s
         health = await client.cluster.health()
         name = await current_index(client)
         docs = (await client.count(index=name))["count"] if name else 0
+        blocked = await read_only_blocked(client)
+        unused = await unused_product_indices(client)
     except Exception as exc:  # report, don't raise: this is a status endpoint
-        return {"available": False, "error": f"{type(exc).__name__}", "db_searchable_products": db_count}
+        return {
+            "available": False,
+            "error": f"{type(exc).__name__}",
+            "db_searchable_products": db_count,
+            "read_only_blocked": False,
+            "unused_index_count": 0,
+        }
     index_version = _version_of(name)
     return {
         "available": True,
@@ -168,6 +178,8 @@ async def index_status(session: AsyncSession, client: AsyncOpenSearch) -> dict[s
         "index_mapping_version": index_version,
         # The code expects a newer index layout: only a full rebuild applies it.
         "outdated": index_version != MAPPING_VERSION,
+        "read_only_blocked": blocked,
+        "unused_index_count": len(unused),
     }
 
 
