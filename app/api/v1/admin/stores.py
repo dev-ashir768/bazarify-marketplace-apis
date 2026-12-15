@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 
 from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import NotFoundError
-from app.core.website_cache import CATALOG, PRODUCT, STORES, notify_website_revalidate
+from app.core.website_cache import CATALOG, CATEGORIES, PRODUCT, STORES, notify_website_revalidate
 from app.modules.catalog.models import Category
 from app.modules.stores.models import ProviderStoreMapping, Store, StoreStatus
 from app.modules.stores.service import (
@@ -112,25 +112,26 @@ async def update_store(
             locked.add(key)
     store.locked_fields = sorted(locked)
     touched: set[uuid.UUID] = set()
+    category_patched = False
     if data.hidden is not None:
         touched = await set_hidden(session, store, data.hidden)
-    if (
-        "default_category_id" in data.model_fields_set
-        and data.default_category_id != store.default_category_id
-    ):
+    if "default_category_id" in data.model_fields_set:
+        # Re-apply even when the value is unchanged so a re-save fills products that were
+        # still uncategorized / missing from the search index after a partial apply.
         if data.default_category_id and not await session.get(Category, data.default_category_id):
             raise NotFoundError("Category not found")
         previous = store.default_category_id
         store.default_category_id = data.default_category_id
         await session.flush()
         touched |= await apply_default_category(session, store, previous)
+        category_patched = True
     await session.flush()
     out = await _out(session, store)
     await session.commit()
     enqueue_search_index(touched)
-    # Store strip is hours-cached; hide/show also drops products from listings/PDP caches.
+    # Store strip is hours-cached; category changes must bust catalog + category picker caches.
     tags = [STORES]
-    if data.hidden is not None or touched:
-        tags.extend([CATALOG, PRODUCT])
+    if data.hidden is not None or touched or category_patched:
+        tags.extend([CATALOG, PRODUCT, CATEGORIES])
     notify_website_revalidate(tags)
     return out
