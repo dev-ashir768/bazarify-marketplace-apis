@@ -1,5 +1,6 @@
 """Search execution + response shaping, with a PostgreSQL fallback if OpenSearch is down."""
 
+from dataclasses import replace
 from typing import Any
 
 from opensearchpy import AsyncOpenSearch, NotFoundError, TransportError
@@ -12,6 +13,7 @@ from app.modules.catalog.models import Category
 from app.modules.catalog.repository import CatalogRepository, ProductSort
 from app.modules.catalog.service import CatalogService
 from app.modules.search.client import products_alias
+from app.modules.search.diversify import interleave_round_robin
 from app.modules.search.query import SearchParams, build_search, build_suggest
 from app.modules.search.schemas import (
     CategoryRef,
@@ -43,6 +45,60 @@ class SearchService:
         self.client = client
 
     async def search(self, p: SearchParams) -> SearchResponse:
+        if p.diversify == "category" and _can_diversify(p):
+            return await self._diversified_by_category(p)
+        return await self._search_once(p)
+
+    async def suggest(self, prefix: str, size: int = 8) -> SuggestResponse:
+        try:
+            resp = await self.client.search(index=products_alias(), body=build_suggest(prefix, size))
+        except UNAVAILABLE:
+            return SuggestResponse(products=[], stores=[], categories=[])
+        products = [
+            SuggestProduct(
+                id=h["_source"]["id"],
+                slug=h["_source"]["slug"],
+                title=h["_source"]["title"],
+                image_url=h["_source"].get("image_url"),
+            )
+            for h in resp["hits"]["hits"]
+        ]
+        aggs = resp.get("aggregations", {})
+        return SuggestResponse(
+            products=products,
+            stores=[b["key"] for b in aggs.get("stores", {}).get("values", {}).get("buckets", [])],
+            categories=[c["key"] for c in aggs.get("categories", {}).get("values", {}).get("buckets", [])],
+        )
+
+    async def _diversified_by_category(self, p: SearchParams) -> SearchResponse:
+        """Round-robin root categories so one hot category cannot fill the first page."""
+        roots = list(
+            await self.s.scalars(select(Category.path).where(Category.parent_id.is_(None)).order_by(Category.name))
+        )
+        if len(roots) <= 1:
+            return await self._search_once(replace(p, diversify=None))
+
+        need = p.offset + p.limit
+        buckets: list[list[SearchItem]] = []
+        for path in roots:
+            page = await self._search_once(
+                replace(p, category=path, offset=0, limit=need, with_facets=False, diversify=None)
+            )
+            buckets.append(page.items)
+
+        items = interleave_round_robin(buckets, p.offset, p.limit)
+        # Facets + total from the undiversified browse (same filters, all categories).
+        base = await self._search_once(replace(p, diversify=None, limit=1, offset=0))
+        return SearchResponse(
+            items=items,
+            total=base.total,
+            limit=p.limit,
+            offset=p.offset,
+            facets=base.facets if p.with_facets else None,
+            degraded=base.degraded,
+        )
+
+    async def _search_once(self, p: SearchParams) -> SearchResponse:
         body = build_search(p)
         try:
             resp = await self.client.search(index=products_alias(), body=body)
@@ -64,27 +120,6 @@ class SearchService:
             offset=p.offset,
             facets=facets,
             did_you_mean=suggestion,
-        )
-
-    async def suggest(self, prefix: str, size: int = 8) -> SuggestResponse:
-        try:
-            resp = await self.client.search(index=products_alias(), body=build_suggest(prefix, size))
-        except UNAVAILABLE:
-            return SuggestResponse(products=[], stores=[], categories=[])
-        products = [
-            SuggestProduct(
-                id=h["_source"]["id"],
-                slug=h["_source"]["slug"],
-                title=h["_source"]["title"],
-                image_url=h["_source"].get("image_url"),
-            )
-            for h in resp["hits"]["hits"]
-        ]
-        aggs = resp.get("aggregations", {})
-        return SuggestResponse(
-            products=products,
-            stores=[b["key"] for b in aggs.get("stores", {}).get("values", {}).get("buckets", [])],
-            categories=[c["key"] for c in aggs.get("categories", {}).get("values", {}).get("buckets", [])],
         )
 
     async def _facets(self, aggs: dict[str, Any] | None, p: SearchParams) -> Facets:
@@ -123,6 +158,34 @@ class SearchService:
         )
 
     async def _db_fallback(self, p: SearchParams) -> SearchResponse:
+        if p.diversify == "category" and _can_diversify(p):
+            roots = list(
+                await self.s.scalars(
+                    select(Category.path).where(Category.parent_id.is_(None)).order_by(Category.name)
+                )
+            )
+            if len(roots) > 1:
+                need = p.offset + p.limit
+                buckets: list[list[SearchItem]] = []
+                for path in roots:
+                    buckets.append(
+                        (
+                            await self._db_fallback(
+                                replace(p, category=path, offset=0, limit=need, diversify=None, with_facets=False)
+                            )
+                        ).items
+                    )
+                items = interleave_round_robin(buckets, p.offset, p.limit)
+                base = await self._db_fallback(replace(p, diversify=None, limit=1, offset=0))
+                return SearchResponse(
+                    items=items,
+                    total=base.total,
+                    limit=p.limit,
+                    offset=p.offset,
+                    facets=None,
+                    degraded=True,
+                )
+
         page = await CatalogService(CatalogRepository(self.s)).list_public(
             q=p.q,
             category=p.category,
@@ -159,3 +222,7 @@ class SearchService:
             for i in page.items
         ]
         return SearchResponse(items=items, total=page.total, limit=p.limit, offset=p.offset, degraded=True)
+
+
+def _can_diversify(p: SearchParams) -> bool:
+    return not p.category and not p.q and not p.store

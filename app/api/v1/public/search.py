@@ -10,7 +10,7 @@ from app.core.deps import OptionalUser, SessionDep, VisitorSession
 from app.core.exceptions import AppError
 from app.core.rate_limit import ip_rate_limit
 from app.modules.search.client import get_client
-from app.modules.search.query import MAX_WINDOW, SearchParams, SearchSort
+from app.modules.search.query import MAX_WINDOW, Diversify, SearchParams, SearchSort
 from app.modules.search.schemas import SearchResponse, SuggestResponse
 from app.modules.search.service import SearchService
 from app.modules.tracking.service import TrackingService
@@ -46,6 +46,10 @@ async def search_products(
     max_price: Annotated[Decimal | None, Query(ge=0)] = None,
     in_stock: bool | None = None,
     sort: SearchSort = "relevance",
+    diversify: Annotated[
+        Diversify | None,
+        Query(description="category: round-robin root categories (home Product Wise)"),
+    ] = None,
     facets: bool = True,
     limit: Annotated[int, Query(ge=1, le=100)] = 24,
     offset: Annotated[int, Query(ge=0, le=MAX_WINDOW)] = 0,
@@ -64,6 +68,7 @@ async def search_products(
         limit=limit,
         offset=offset,
         with_facets=facets,
+        diversify=diversify,
     )
     result = await SearchService(session, get_client()).search(params)
     if params.q or category or attr or store:  # plain browsing isn't a search

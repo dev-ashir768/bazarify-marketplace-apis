@@ -211,6 +211,45 @@ async def test_clear_read_only_and_prune_unused(
     assert st["read_only_blocked"] is False
 
 
+async def test_diversify_category_round_robins_roots(
+    client: AsyncClient, sessionmaker: Any, os_client: AsyncOpenSearch, catalog: Any
+) -> None:
+    """Unfiltered diversify=category should not return a single-category first page when 2+ roots exist."""
+    from sqlalchemy import select
+
+    from app.modules.catalog.models import Category, Product
+
+    async with sessionmaker() as s:
+        roots = list(await s.scalars(select(Category).where(Category.parent_id.is_(None))))
+        if len(roots) < 2:
+            pytest.skip("need 2+ root categories for diversify")
+        # Ensure at least one catalog product sits under two different roots if possible.
+        products = list(await s.scalars(select(Product).where(Product.id.in_([p.id for p in catalog["products"]]))))
+        by_root: dict[str, int] = {}
+        for p in products:
+            cat = await s.get(Category, p.category_id) if p.category_id else None
+            if not cat:
+                continue
+            root = cat.path.split("/")[0]
+            by_root[root] = by_root.get(root, 0) + 1
+        if len(by_root) < 2:
+            pytest.skip("catalog products span only one root category")
+
+    plain = await client.get(f"{API}/products/search", params={"sort": "popularity", "limit": 12})
+    mixed = await client.get(
+        f"{API}/products/search", params={"sort": "popularity", "limit": 12, "diversify": "category"}
+    )
+    assert plain.status_code == 200 and mixed.status_code == 200
+    mixed_items = mixed.json()["items"]
+    assert mixed_items
+    roots_seen = []
+    for item in mixed_items:
+        path = (item.get("category") or {}).get("path") or ""
+        roots_seen.append(path.split("/")[0] if path else "")
+    # First two slots should come from different roots when both have stock.
+    assert roots_seen[0] != roots_seen[1]
+
+
 async def test_indexing_is_batched_and_debounced(sent_tasks: list[Any]) -> None:
     from app.workers.dispatch import enqueue_search_index, flush_flag_key, pending_key, sync_redis
 

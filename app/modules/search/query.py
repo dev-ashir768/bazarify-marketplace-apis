@@ -18,6 +18,7 @@ from typing import Any, Literal
 from app.core.text import normalize_code
 
 SearchSort = Literal["relevance", "price_asc", "price_desc", "newest", "rating", "popularity"]
+Diversify = Literal["category"]
 MAX_WINDOW = 10_000
 SOURCE_FIELDS = [
     "id", "slug", "title", "category.id", "category.name", "category.slug", "category.path",
@@ -40,6 +41,8 @@ class SearchParams:
     limit: int = 24
     offset: int = 0
     with_facets: bool = True
+    # Home Product Wise: round-robin root categories (ignored when category/q/store set).
+    diversify: Diversify | None = None
 
 
 def _text_query(q: str) -> dict[str, Any]:
