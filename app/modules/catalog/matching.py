@@ -15,8 +15,9 @@ The caller compares the result with configurable thresholds:
 """
 
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from typing import Any
+
+from rapidfuzz import fuzz
 
 from app.core.text import normalize_code, slugify
 
@@ -40,7 +41,7 @@ def _tokens(title: str) -> str:
 
 
 def title_similarity(a: str, b: str) -> float:
-    return SequenceMatcher(None, _tokens(a), _tokens(b)).ratio()
+    return fuzz.token_sort_ratio(_tokens(a), _tokens(b)) / 100.0
 
 
 def _options_conflict(a: dict[str, str], b: dict[str, str]) -> bool:
