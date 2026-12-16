@@ -5,7 +5,7 @@ from typing import TypeVar
 T = TypeVar("T")
 
 
-def interleave_round_robin(buckets: list[list[T]], offset: int, limit: int) -> list[T]:
+def interleave_round_robin[T](buckets: list[list[T]], offset: int, limit: int) -> list[T]:
     """Take one item from each non-empty bucket in order, repeating, then slice [offset:offset+limit]."""
     if not buckets or limit <= 0:
         return []

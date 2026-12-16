@@ -172,7 +172,9 @@ async def test_search_api(client: AsyncClient, admin_headers: dict[str, str], ca
         assert (await client.post(f"{API}/admin/search/reindex", headers=admin_headers)).status_code == 409
         st = await client.get(f"{API}/admin/search/status", headers=admin_headers)
         assert st.json()["rebuilding"] is True
-        assert (await client.post(f"{API}/admin/search/prune-indices", headers=admin_headers)).status_code == 409
+        assert (
+            await client.post(f"{API}/admin/search/prune-indices", headers=admin_headers)
+        ).status_code == 409
     finally:
         sync_redis().delete(reindex_lock_key())
 
@@ -224,7 +226,9 @@ async def test_diversify_category_round_robins_roots(
         if len(roots) < 2:
             pytest.skip("need 2+ root categories for diversify")
         # Ensure at least one catalog product sits under two different roots if possible.
-        products = list(await s.scalars(select(Product).where(Product.id.in_([p.id for p in catalog["products"]]))))
+        products = list(
+            await s.scalars(select(Product).where(Product.id.in_([p.id for p in catalog["products"]])))
+        )
         by_root: dict[str, int] = {}
         for p in products:
             cat = await s.get(Category, p.category_id) if p.category_id else None

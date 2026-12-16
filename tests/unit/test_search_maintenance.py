@@ -34,9 +34,7 @@ async def test_clear_read_only_clears_indices_and_cluster() -> None:
     client.indices.put_settings = AsyncMock()
     client.cluster.put_settings = AsyncMock()
     client.cluster.get_settings = AsyncMock(return_value={"persistent": {}, "transient": {}})
-    client.indices.get_settings = AsyncMock(
-        return_value={"bazarify_test-products-v5-live": {"settings": {}}}
-    )
+    client.indices.get_settings = AsyncMock(return_value={"bazarify_test-products-v5-live": {"settings": {}}})
 
     result = await m.clear_read_only(client)
 
