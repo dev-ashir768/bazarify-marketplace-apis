@@ -6,20 +6,23 @@ from datetime import UTC, datetime, timedelta
 
 import jwt
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.exceptions import AuthenticationError, ConflictError
+from app.core.exceptions import AuthenticationError, ConflictError, PermissionDeniedError
 from app.core.logging import get_logger
 from app.core.security import burn_password_check, create_token, decode_token, hash_password, verify_password
 from app.modules.notifications.service import queue_email
-from app.modules.users.models import PasswordResetToken, RefreshToken, Role, User
+from app.modules.users.google import GoogleProfile, verify_id_token
+from app.modules.users.models import AuthIdentity, PasswordResetToken, RefreshToken, Role, User
 from app.modules.users.repository import UserRepository
 from app.modules.users.schemas import RegisterIn, TokenPair
 
 log = get_logger(__name__)
 DEFAULT_ROLE = "customer"
 INVALID_REFRESH = "Invalid refresh token"
+STAFF_USE_PASSWORD = "This email belongs to a staff account. Staff sign in with their password on the portal."
 RESET_TTL = timedelta(minutes=30)
 INVITE_TTL = timedelta(days=7)
 ROTATION_GRACE = timedelta(seconds=10)
@@ -47,12 +50,76 @@ class AuthService:
 
     async def login(self, email: str, password: str, client: ClientInfo | None = None) -> TokenPair:
         user = await self.repo.get_by_email(email)
-        if user is None:
-            burn_password_check(password)  # same timing as a wrong password
+        if user is None or user.password_hash is None:
+            burn_password_check(password)  # same timing as a wrong password (Google-only accounts too)
             raise AuthenticationError("Invalid email or password")
         if not verify_password(password, user.password_hash) or not user.is_active:
             raise AuthenticationError("Invalid email or password")
         return await self._issue(user, family_id=uuid.uuid4(), client=client)
+
+    async def login_with_google(
+        self, credential: str, nonce: str | None = None, client: ClientInfo | None = None
+    ) -> TokenPair:
+        """Sign in (or sign up) with a Google ID token. Always a shopper account: staff use their
+        password on the portal, and a Google session is never a way into it."""
+        profile = await verify_id_token(credential, nonce=nonce)
+        identity = await self._google_identity(profile.subject)
+        if identity is None:
+            try:
+                async with self.s.begin_nested():  # a failed insert only undoes this block
+                    identity = await self._link_or_create_google(profile)
+            except IntegrityError:
+                # Two first sign-ins at once (double click): the other request created it.
+                identity = await self._google_identity(profile.subject)
+                if identity is None:
+                    raise ConflictError("Couldn't finish signing in; please try again") from None
+        user = await self.repo.get(identity.user_id)
+        if user is None or not user.is_active:
+            raise AuthenticationError("This account is disabled")
+        if user.is_staff:
+            raise PermissionDeniedError(STAFF_USE_PASSWORD)
+        identity.last_login_at = datetime.now(UTC)
+        identity.email = profile.email
+        return await self._issue(user, family_id=uuid.uuid4(), client=client)
+
+    async def _google_identity(self, subject: str) -> AuthIdentity | None:
+        return await self.s.scalar(
+            select(AuthIdentity).where(AuthIdentity.provider == "google", AuthIdentity.subject == subject)
+        )
+
+    async def _link_or_create_google(self, profile: GoogleProfile) -> AuthIdentity:
+        user = await self.repo.get_by_email(profile.email)
+        if user is None:
+            roles = [r] if (r := await self.repo.get_role(DEFAULT_ROLE)) else []
+            user = User(
+                email=profile.email,
+                password_hash=None,
+                full_name=profile.name,
+                email_verified_at=datetime.now(UTC),
+                roles=roles,
+            )
+            self.s.add(user)
+        elif user.is_staff:
+            raise PermissionDeniedError(STAFF_USE_PASSWORD)
+        elif not user.is_active:
+            raise AuthenticationError("This account is disabled")
+        else:
+            if user.email_verified_at is None:
+                # Someone may have registered this address with a password without ever proving they
+                # own it (pre-hijacking). Google just proved the real owner: drop that password and
+                # every session it opened. The owner can set a new one any time (forgot password).
+                user.password_hash = None
+                await self.logout_all(user.id)
+                user.email_verified_at = datetime.now(UTC)
+            if not user.full_name and profile.name:
+                user.full_name = profile.name
+        await self.s.flush()
+        identity = AuthIdentity(
+            user_id=user.id, provider="google", subject=profile.subject, email=profile.email
+        )
+        self.s.add(identity)
+        await self.s.flush()
+        return identity
 
     async def refresh(self, refresh_token: str, client: ClientInfo | None = None) -> TokenPair:
         row = await self._row_for(refresh_token, lock=True)
@@ -85,14 +152,15 @@ class AuthService:
         await self._revoke_family(row.family_id, "logout")
 
     async def change_password(
-        self, user: User, current: str, new: str, client: ClientInfo | None = None
+        self, user: User, current: str | None, new: str, client: ClientInfo | None = None
     ) -> TokenPair:
         """Verify the current password, set the new one, end every other session, and return
         fresh tokens for this device (so the user stays logged in here)."""
-        if not verify_password(current, user.password_hash):
-            raise AuthenticationError("Current password is incorrect")
-        if verify_password(new, user.password_hash):
-            raise ConflictError("New password must be different from the current one")
+        if user.password_hash is not None:  # a Google sign-up choosing a first password has none to check
+            if not current or not verify_password(current, user.password_hash):
+                raise AuthenticationError("Current password is incorrect")
+            if verify_password(new, user.password_hash):
+                raise ConflictError("New password must be different from the current one")
         user.password_hash = hash_password(new)
         await self.logout_all(user.id)
         return await self._issue(user, family_id=uuid.uuid4(), client=client)
@@ -179,6 +247,8 @@ class AuthService:
             raise AuthenticationError("This reset link is invalid or has expired; request a new one")
         row.used_at = func.now()
         user.password_hash = hash_password(new_password)
+        if user.email_verified_at is None:  # they just proved they own this inbox
+            user.email_verified_at = datetime.now(UTC)
         await self.logout_all(user.id)  # a reset usually means "someone else may have my password"
 
     async def logout_all(self, user_id: uuid.UUID) -> int:

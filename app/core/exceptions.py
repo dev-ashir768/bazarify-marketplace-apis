@@ -37,6 +37,11 @@ class PermissionDeniedError(AppError):
     code = "forbidden"
 
 
+class ServiceUnavailableError(AppError):
+    status_code = 503
+    code = "service_unavailable"
+
+
 HTTP_CODES = {
     400: "bad_request",
     401: "unauthorized",

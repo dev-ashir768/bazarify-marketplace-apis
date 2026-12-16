@@ -88,6 +88,10 @@ class Settings(BaseSettings):
     portal_url: str = "https://portal.bazarify.app"  # staff password-reset links go here
     revalidate_secret: SecretStr | None = None
 
+    # "Continue with Google": the OAuth client id(s) of the website (comma-separated for several,
+    # e.g. production + localhost). Unset = the endpoint answers 503. Public value, not a secret.
+    google_client_ids: str = ""
+
     # Data retention in days per table (0 = keep forever, the default). The business decides the
     # values; app/modules/system/retention.py enforces safe minimums.
     retention_product_events_days: int = Field(default=0, ge=0)

@@ -12,6 +12,7 @@ from app.core.config import get_settings
 from app.core.deps import CurrentUser, OptionalUser, SessionDep, VisitorSession
 from app.core.exceptions import AppError, NotFoundError
 from app.core.logging import get_logger
+from app.core.phone import normalize_phone
 from app.core.rate_limit import client_ip, enforce, ip_rate_limit
 from app.modules.notifications.tasks import kick as kick_email
 from app.modules.orders.checkout import CheckoutService, QuoteRejectedError, hash_token
@@ -24,7 +25,6 @@ from app.modules.orders.schemas import (
     PlaceOrderIn,
     QuoteIn,
     QuoteOut,
-    normalize_phone,
 )
 from app.modules.orders.tasks import dispatch_submit
 from app.modules.orders.views import order_out

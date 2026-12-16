@@ -6,6 +6,7 @@ from app.modules.notifications.tasks import kick as kick_email
 from app.modules.users.repository import UserRepository
 from app.modules.users.schemas import (
     ForgotPasswordIn,
+    GoogleLoginIn,
     LoginIn,
     RefreshIn,
     RegisterIn,
@@ -36,13 +37,7 @@ def _client(request: Request) -> ClientInfo:
 )
 async def register(data: RegisterIn, session: SessionDep) -> UserOut:
     user = await _service(session).register(data)
-    return UserOut(
-        id=user.id,
-        email=user.email,
-        full_name=user.full_name,
-        is_active=user.is_active,
-        roles=[r.name for r in user.roles],
-    )
+    return UserOut.from_user(user)
 
 
 @router.post(
@@ -54,6 +49,18 @@ async def login(data: LoginIn, request: Request, session: SessionDep) -> TokenPa
     # Per-account limit too: stops slow password guessing against one email from many IPs.
     await enforce("auth:login:email", data.email.lower(), limit=10, window_s=FIFTEEN_MIN)
     return await _service(session).login(data.email, data.password, _client(request))
+
+
+@router.post(
+    "/google",
+    response_model=TokenPair,
+    dependencies=[Depends(ip_rate_limit("auth:google", limit=30, window_s=FIFTEEN_MIN))],
+)
+async def google_login(data: GoogleLoginIn, request: Request, session: SessionDep) -> TokenPair:
+    """ "Continue with Google": send the ID token the Google button returned. Creates the shopper
+    account on first use, links it to an existing one with the same (verified) email, and returns
+    our own tokens. Staff accounts are refused: they use their password on the portal."""
+    return await _service(session).login_with_google(data.credential, data.nonce, _client(request))
 
 
 @router.post(

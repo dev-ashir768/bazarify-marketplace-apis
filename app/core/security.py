@@ -27,7 +27,9 @@ def burn_password_check(password: str) -> None:
     verify_password(password, _DUMMY_HASH)
 
 
-def verify_password(password: str, password_hash: str) -> bool:
+def verify_password(password: str, password_hash: str | None) -> bool:
+    if password_hash is None:  # Google-only account: no password to match
+        return False
     try:
         return _hasher.verify(password_hash, password)
     except VerificationError:

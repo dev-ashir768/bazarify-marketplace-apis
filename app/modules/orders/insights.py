@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.orders.schemas import normalize_phone
+from app.core.phone import normalize_phone
 
 CUSTOMER_SQL = text(
     """
