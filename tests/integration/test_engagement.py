@@ -255,3 +255,38 @@ async def test_recommendations_skip_out_of_stock(sessionmaker: Any, client: Asyn
     assert b not in {i["id"] for i in similar["items"]}
     recent = (await client.get(f"{API}/recommendations/recently-viewed", headers=session)).json()
     assert b in {i["id"] for i in recent}  # recently viewed keeps it
+
+
+async def test_admin_rankings_list(
+    sessionmaker: Any, client: AsyncClient, admin_headers: dict[str, str]
+) -> None:
+    """All ranked products in one list (best first), filterable, so admins don't search one by one."""
+    ids = await _catalog(sessionmaker, 965_000)
+    async with sessionmaker() as s:
+        await RankingEngine(s).compute([uuid.UUID(p) for p in ids])
+        await s.commit()
+        category_id = str((await s.get(Product, uuid.UUID(ids[0]))).category_id)  # type: ignore[union-attr]
+
+    url = f"{API}/admin/rankings"
+    page = (await client.get(url, headers=admin_headers, params={"limit": 100})).json()
+    scores = [i["score"] for i in page["items"]]
+    assert scores == sorted(scores, reverse=True) and page["total"] >= len(ids)
+    in_cat = (
+        await client.get(url, headers=admin_headers, params={"category_id": category_id, "limit": 100})
+    ).json()
+    mine = next(i for i in in_cat["items"] if i["product_id"] == ids[0])  # a small list: never paged out
+    contributions = [f["contribution"] for f in mine["top_factors"]]
+    assert contributions == sorted(contributions, reverse=True) and len(contributions) <= 3
+    assert mine["title"] and mine["computed_at"]
+
+    low = (await client.get(url, headers=admin_headers, params={"limit": 100, "sort": "score_asc"})).json()
+    assert [i["score"] for i in low["items"]] == sorted(i["score"] for i in low["items"])
+
+    in_cat = (
+        await client.get(url, headers=admin_headers, params={"category_id": category_id, "limit": 100})
+    ).json()
+    assert ids[0] in {i["product_id"] for i in in_cat["items"]} and in_cat["total"] <= page["total"]
+    assert (
+        await client.get(url, headers=admin_headers, params={"category_id": str(uuid.uuid4())})
+    ).status_code == 404
+    assert (await client.get(url)).status_code == 401

@@ -1,15 +1,19 @@
 import uuid
-from typing import Annotated, Any
+from datetime import datetime
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import NotFoundError
-from app.modules.catalog.models import Category
+from app.modules.catalog.models import Category, Product, ProductStatus
+from app.modules.catalog.repository import CatalogRepository
+from app.modules.catalog.schemas import ProductListItem
+from app.modules.catalog.service import CatalogService
 from app.modules.ranking import ml
-from app.modules.ranking.models import ModelVersion
+from app.modules.ranking.models import ModelVersion, ProductRanking, RankingRule
 from app.modules.ranking.schemas import (
     RankingExplanation,
     RankingMLConfigIn,
@@ -66,6 +70,105 @@ async def update_rule(
     await session.commit()
     celery_app.send_task(TASKS + "recompute_rankings", kwargs={"category_path": path})
     return out
+
+
+class RankedFactor(BaseModel):
+    factor: str
+    value: float
+    contribution: float
+
+
+class RankedProduct(BaseModel):
+    product_id: uuid.UUID
+    title: str
+    slug: str
+    image_url: str | None
+    category: str | None
+    in_stock: bool
+    score: float
+    rule: str | None  # None = built-in default weights
+    top_factors: list[RankedFactor]  # biggest contributions first
+    computed_at: datetime
+
+
+class RankedPage(BaseModel):
+    items: list[RankedProduct]
+    total: int
+    limit: int
+    offset: int
+
+
+@router.get("/rankings", response_model=RankedPage)
+async def list_rankings(
+    _: CanRead,
+    session: SessionDep,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    category_id: uuid.UUID | None = None,
+    sort: Literal["score_desc", "score_asc"] = "score_desc",
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> RankedPage:
+    """Every ranked product with its score, so admins can scan the order instead of searching one by one."""
+    query = (
+        select(Product, ProductRanking)
+        .join(ProductRanking, ProductRanking.product_id == Product.id)
+        .where(Product.status.not_in((ProductStatus.MERGED,)))
+    )
+    if q:
+        query = query.where(Product.title.ilike(f"%{q.strip()}%"))
+    if category_id:
+        cat = await session.get(Category, category_id)
+        if not cat:
+            raise NotFoundError("Category not found")
+        query = query.join(Category, Category.id == Product.category_id).where(
+            (Category.path == cat.path) | Category.path.like(cat.path + "/%")
+        )
+    total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
+    order = ProductRanking.score.desc() if sort == "score_desc" else ProductRanking.score.asc()
+    rows = (await session.execute(query.order_by(order, Product.id).limit(limit).offset(offset))).all()
+
+    products = [p for p, _ in rows]
+    shaped = {
+        i.id: i
+        for i in await CatalogService(CatalogRepository(session))._list_items(products, ProductListItem)
+    }
+    rule_ids = {r.rule_id for _, r in rows if r.rule_id}
+    rules = (
+        dict(
+            (
+                await session.execute(
+                    select(RankingRule.id, RankingRule.name).where(RankingRule.id.in_(rule_ids))
+                )
+            )
+            .tuples()
+            .all()
+        )
+        if rule_ids
+        else {}
+    )
+    items = []
+    for p, r in rows:
+        item = shaped.get(p.id)
+        top = sorted((r.contributions or {}).items(), key=lambda kv: kv[1], reverse=True)[:3]
+        items.append(
+            RankedProduct(
+                product_id=p.id,
+                title=p.title,
+                slug=p.slug,
+                image_url=item.image_url if item else None,
+                category=item.category.name if item and item.category else None,
+                in_stock=p.in_stock,
+                score=r.score,
+                rule=rules.get(r.rule_id) if r.rule_id else None,
+                top_factors=[
+                    RankedFactor(factor=f, value=float((r.factors or {}).get(f, 0)), contribution=float(c))
+                    for f, c in top
+                    if c > 0
+                ],
+                computed_at=r.computed_at,
+            )
+        )
+    return RankedPage(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.get("/products/{product_id}/ranking", response_model=RankingExplanation)
