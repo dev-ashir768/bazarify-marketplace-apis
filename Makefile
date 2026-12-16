@@ -3,7 +3,7 @@
 infra:      ## start local postgres/redis/opensearch
 	docker compose --env-file .env -f docker/docker-compose.dev.yml up -d
 dev:        ## run API with reload
-	uv run uvicorn app.main:app --reload
+	uv run uvicorn app.main:app --reload --port 8003
 worker:
 	uv run celery -A app.workers.celery_app worker -Q default,sync,images,search -l info
 migrate:
