@@ -8,6 +8,7 @@ from app.core.config import get_settings
 from app.core.deps import CurrentUser, SessionDep
 from app.core.exceptions import AppError, NotFoundError
 from app.core.rate_limit import user_rate_limit
+from app.core.website_cache import CATALOG, PRODUCT, REVIEWS, notify_website_revalidate
 from app.modules.reviews.models import Review, ReviewImage, ReviewStatus
 from app.modules.reviews.schemas import (
     MyReviewOut,
@@ -33,6 +34,8 @@ async def _commit_and_reindex(session: SessionDep, svc: ReviewService) -> None:
     await session.commit()
     if svc.touched_products:
         enqueue_search_index(svc.touched_products)  # rating feeds search ranking
+    # The storefront caches reviews and ratings: refresh them as soon as a review changes.
+    notify_website_revalidate([REVIEWS, CATALOG, PRODUCT])
 
 
 async def _mine(svc: ReviewService, review: Review) -> MyReviewOut:
@@ -147,6 +150,7 @@ async def upload_review_image(
     if len(data) > max_bytes:
         raise AppError(f"Image larger than {get_settings().reviews_image_max_mb} MB")
     image = await ReviewService(session).add_image(review_id, user, data)
+    notify_website_revalidate([REVIEWS])
     return ReviewImageOut(id=image.id, url=review_image_url(image.id), width=image.width, height=image.height)
 
 
