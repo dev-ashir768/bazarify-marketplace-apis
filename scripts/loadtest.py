@@ -106,7 +106,7 @@ def pct(values: list[float], p: float) -> float:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="http://localhost:8000/api/v1")
+    ap.add_argument("--base", default="http://localhost:8003/api/v1")
     ap.add_argument("--users", type=int, default=50)
     ap.add_argument("--seconds", type=int, default=60)
     ap.add_argument("--connect-to", help="host:port to connect to instead of DNS (local stacks)")

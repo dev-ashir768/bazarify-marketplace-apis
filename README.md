@@ -11,7 +11,7 @@ background workers; the platform serves customers only from our own DB + OpenSea
 cp .env.example .env          # then fill SECRET_KEY / DB creds
 make infra                    # postgres, redis, opensearch in docker
 make migrate                  # apply DB migrations
-make dev                      # http://localhost:8000/docs
+make dev                      # http://localhost:8003/docs
 ```
 
 | Command | What it does |
