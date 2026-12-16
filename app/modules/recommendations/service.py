@@ -1,5 +1,6 @@
 """Recommendation strategies (SRS 12). Every strategy returns ordered product ids of public,
-active products, then items are shaped like catalog listings.
+active, in-stock products (a shopper can't act on a pick they can't buy), then items are shaped
+like catalog listings. Wishlist and recently viewed reuse `to_items` without the stock rule.
 
 similar       content-based: OpenSearch more_like_this on title/store/category (DB fallback)
 related       collaborative: precomputed "also viewed" (filled up with similar)
@@ -40,14 +41,14 @@ class RecommendationService:
         self.s = session
         self.search = search
 
-    async def to_items(self, ids: Sequence[uuid.UUID], limit: int) -> list[ProductListItem]:
+    async def to_items(
+        self, ids: Sequence[uuid.UUID], limit: int, *, in_stock_only: bool = False
+    ) -> list[ProductListItem]:
         ordered = list(dict.fromkeys(ids))
-        products = {
-            p.id: p
-            for p in await self.s.scalars(
-                select(Product).where(Product.id.in_(ordered), Product.status.in_(PUBLIC))
-            )
-        }
+        query = select(Product).where(Product.id.in_(ordered), Product.status.in_(PUBLIC))
+        if in_stock_only:
+            query = query.where(Product.in_stock.is_(True))
+        products = {p.id: p for p in await self.s.scalars(query)}
         chosen = [products[pid] for pid in ordered if pid in products][:limit]
         return await CatalogService(CatalogRepository(self.s))._list_items(chosen, ProductListItem)
 
@@ -68,7 +69,7 @@ class RecommendationService:
         q = (
             select(Product.id)
             .join(model, model.product_id == Product.id)
-            .where(Product.status.in_(PUBLIC), column > 0)
+            .where(Product.status.in_(PUBLIC), Product.in_stock.is_(True), column > 0)
             .order_by(column.desc(), Product.id)
             .limit(limit + len(exclude))
         )
@@ -115,7 +116,7 @@ class RecommendationService:
                             }
                         }
                     ],
-                    "should": [{"term": {"in_stock": True}}],
+                    "filter": [{"term": {"in_stock": True}}],
                 }
             },
         }
@@ -136,6 +137,7 @@ class RecommendationService:
                 Product.category_id == product.category_id,
                 Product.id != product_id,
                 Product.status.in_(PUBLIC),
+                Product.in_stock.is_(True),
             )
             .order_by(ProductRanking.score.desc().nulls_last(), Product.id)
             .limit(limit)
@@ -147,12 +149,12 @@ class RecommendationService:
             select(RecommendationResult.related_product_id)
             .where(RecommendationResult.product_id == product_id, RecommendationResult.kind == "related")
             .order_by(RecommendationResult.score.desc())
-            .limit(limit)
+            .limit(limit * 2)  # some pairs may be out of stock; to_items drops those
         )
         ids = list(rows)
-        if len(ids) < limit:
+        if len(ids) < limit * 2:
             ids += [p for p in await self.similar(product_id, limit) if p not in ids and p != product_id]
-        return ids[:limit]
+        return ids[: limit * 2]
 
     @staticmethod
     def _note(signals: dict[uuid.UUID, dict[str, Any]], pid: uuid.UUID, **fields: Any) -> None:
@@ -218,7 +220,12 @@ class RecommendationService:
             rows = await self.s.execute(
                 select(Product.id, Product.category_id, ProductRanking.score)
                 .outerjoin(ProductRanking, ProductRanking.product_id == Product.id)
-                .where(Product.category_id.in_(top_cats), Product.status.in_(PUBLIC), Product.id.not_in(seen))
+                .where(
+                    Product.category_id.in_(top_cats),
+                    Product.status.in_(PUBLIC),
+                    Product.in_stock.is_(True),
+                    Product.id.not_in(seen),
+                )
                 .order_by(ProductRanking.score.desc().nulls_last())
                 .limit(limit * 3)
             )

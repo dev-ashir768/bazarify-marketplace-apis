@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.core.deps import SessionDep, require_permission
+from app.core.exceptions import NotFoundError
+from app.modules.catalog.models import Category
 from app.modules.ranking import ml
 from app.modules.ranking.models import ModelVersion
 from app.modules.ranking.schemas import (
@@ -26,6 +28,7 @@ from app.modules.recommendations.settings import (
 )
 from app.modules.search.client import get_client
 from app.modules.tracking.models import ProductStats
+from app.modules.tracking.service import owner_key
 from app.modules.users.models import User
 from app.workers.celery_app import celery_app
 
@@ -118,7 +121,8 @@ async def update_for_you(data: ForYouSettingsUpdate, _: CanManage, session: Sess
 
 class ForYouPreviewIn(BaseModel):
     user_id: uuid.UUID | None = None
-    owner: str | None = None
+    email: str | None = Field(default=None, max_length=320)  # a customer, as admins know them
+    owner: str | None = None  # raw tracking owner ("s:<session>" / "u:<user>") for anonymous visitors
     limit: int | None = Field(default=None, ge=1, le=50)
 
 
@@ -127,15 +131,52 @@ async def preview_for_you(data: ForYouPreviewIn, _: CanRead, session: SessionDep
     cfg = await get_for_you_settings(session)
     if not cfg.enabled:
         return {"kind": "disabled", "items": [], "signals": {}}
+    user_id, owner = data.user_id, data.owner
+    customer: User | None = None
+    if data.email:
+        customer = await session.scalar(
+            select(User).where(func.lower(User.email) == data.email.strip().lower())
+        )
+        if not customer:
+            raise NotFoundError("No customer with that email")
+        user_id = customer.id
+    if user_id and not owner:
+        owner = owner_key(user_id, None)  # their history, exactly as the storefront sees it
     limit = data.limit or cfg.default_limit
     svc = RecommendationService(session, get_client())
-    ids, kind, signals = await svc.personalized_preview(data.user_id, data.owner, limit)
-    chosen = set(ids[:limit])
-    items = await svc.to_items(ids, limit)
+    ids, kind, signals = await svc.personalized_preview(user_id, owner, limit)
+    items = await svc.to_items(ids, limit, in_stock_only=True)
+    shown = {i.id for i in items}
+    # Category ids -> names, so the preview reads "Clothes" instead of a UUID.
+    cat_ids = {
+        uuid.UUID(v["category_affinity"])
+        for k, v in signals.items()
+        if k in shown and v.get("category_affinity")
+    }
+    names = (
+        dict(
+            (await session.execute(select(Category.id, Category.name).where(Category.id.in_(cat_ids))))
+            .tuples()
+            .all()
+        )
+        if cat_ids
+        else {}
+    )
+    out_signals: dict[str, Any] = {}
+    for k, v in signals.items():
+        if k not in shown:
+            continue
+        sig = dict(v)
+        if sig.get("category_affinity"):
+            sig["category_name"] = names.get(uuid.UUID(sig["category_affinity"]))
+        out_signals[str(k)] = sig
     return {
         "kind": kind,
+        "customer": {"id": str(customer.id), "email": customer.email, "name": customer.full_name}
+        if customer
+        else None,
         "items": items,
-        "signals": {str(k): v for k, v in signals.items() if k in chosen},
+        "signals": out_signals,
     }
 
 

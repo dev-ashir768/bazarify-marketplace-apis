@@ -232,3 +232,26 @@ async def test_stats_decay_when_events_age_out(sessionmaker: Any, client: AsyncC
         await s.commit()
         st = await s.get(ProductStats, uuid.UUID(a), populate_existing=True)
     assert (st.views_30d, st.popularity_score) == (0, 0)
+
+
+async def test_recommendations_skip_out_of_stock(sessionmaker: Any, client: AsyncClient) -> None:
+    """Shelves never suggest what can't be bought; the shopper's own lists still show it."""
+    a, b, *_ = await _catalog(sessionmaker, 964_000)
+    session = _sid()
+    for _ in range(2):
+        await _views(client, _sid(), a, b)
+    await _views(client, session, b)
+    async with sessionmaker() as s:
+        await refresh_product_stats(s)
+        await compute_related(s)
+        await s.execute(update(Product).where(Product.id == uuid.UUID(b)).values(in_stock=False))
+        await s.commit()
+
+    related = (await client.get(f"{API}/products/{a}/related", params={"limit": 10})).json()
+    assert b not in {i["id"] for i in related["items"]}
+    trending = (await client.get(f"{API}/recommendations/trending", params={"limit": 50})).json()
+    assert b not in {i["id"] for i in trending["items"]}
+    similar = (await client.get(f"{API}/recommendations/similar/{a}", params={"limit": 50})).json()
+    assert b not in {i["id"] for i in similar["items"]}
+    recent = (await client.get(f"{API}/recommendations/recently-viewed", headers=session)).json()
+    assert b in {i["id"] for i in recent}  # recently viewed keeps it

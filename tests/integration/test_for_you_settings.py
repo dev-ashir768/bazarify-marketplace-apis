@@ -54,7 +54,7 @@ async def test_for_you_disabled_returns_empty(sessionmaker, client: AsyncClient)
 @pytest.mark.asyncio
 async def test_admin_recommendations_includes_for_you(client: AsyncClient, admin_headers) -> None:
     r = (await client.get(f"{API}/admin/recommendations", headers=admin_headers)).json()
-    assert r["for_you"] == {"enabled": True, "default_limit": 12}
+    assert r["for_you"] == {"enabled": True, "default_limit": 10}
 
 
 @pytest.mark.asyncio
@@ -110,3 +110,38 @@ async def test_for_you_preview_cold_start(client: AsyncClient, admin_headers, se
         async with sessionmaker() as s:
             await set_for_you_settings(s, ForYouSettingsUpdate(**DEFAULTS))
             await s.commit()
+
+
+@pytest.mark.asyncio
+async def test_for_you_uses_admin_limit(client: AsyncClient, admin_headers, sessionmaker) -> None:
+    """Without ?limit the shelf size is the admin's setting; an explicit limit still wins."""
+    try:
+        await client.put(
+            f"{API}/admin/recommendations/for-you", headers=admin_headers, json={"default_limit": 2}
+        )
+        sid = {"X-Session-Id": "for-you-limit-check"}
+        assert len((await client.get(f"{API}/recommendations", headers=sid)).json()["items"]) <= 2
+        explicit = (await client.get(f"{API}/recommendations", headers=sid, params={"limit": 1})).json()
+        assert len(explicit["items"]) <= 1
+    finally:
+        async with sessionmaker() as s:
+            await set_for_you_settings(s, ForYouSettingsUpdate(**DEFAULTS))
+            await s.commit()
+
+
+@pytest.mark.asyncio
+async def test_for_you_preview_by_customer_email(client: AsyncClient, admin_headers) -> None:
+    email = "preview-customer@example.com"
+    await client.post(f"{API}/auth/register", json={"email": email, "password": "preview-pass-123"})
+    r = await client.post(
+        f"{API}/admin/recommendations/for-you/preview", headers=admin_headers, json={"email": email.upper()}
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["customer"]["email"] == email and body["kind"] in {"cold_start", "personalized"}
+    missing = await client.post(
+        f"{API}/admin/recommendations/for-you/preview",
+        headers=admin_headers,
+        json={"email": "nobody@example.com"},
+    )
+    assert missing.status_code == 404

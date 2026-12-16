@@ -3029,6 +3029,18 @@
       },
       "ForYouPreviewIn": {
         "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 320,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
           "limit": {
             "anyOf": [
               {
@@ -3072,7 +3084,7 @@
       "ForYouSettings": {
         "properties": {
           "default_limit": {
-            "default": 12,
+            "default": 10,
             "maximum": 48.0,
             "minimum": 1.0,
             "title": "Default Limit",
@@ -19070,15 +19082,23 @@
         "operationId": "for_you_api_v1_recommendations_get",
         "parameters": [
           {
+            "description": "Defaults to the admin's For You setting",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 12,
-              "maximum": 50,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maximum": 50,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Defaults to the admin's For You setting",
+              "title": "Limit"
             }
           },
           {

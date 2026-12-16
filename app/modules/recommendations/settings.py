@@ -10,12 +10,13 @@ from app.modules.system.models import SystemSetting
 
 SETTINGS_KEY = "recommendations:for_you"
 MAX_DEFAULT_LIMIT = 48
-DEFAULTS: dict[str, Any] = {"enabled": True, "default_limit": 12}
+# 10 = two full rows of the storefront grid (5 per row on desktop).
+DEFAULTS: dict[str, Any] = {"enabled": True, "default_limit": 10}
 
 
 class ForYouSettings(BaseModel):
     enabled: bool = True
-    default_limit: int = Field(default=12, ge=1, le=MAX_DEFAULT_LIMIT)
+    default_limit: int = Field(default=10, ge=1, le=MAX_DEFAULT_LIMIT)
 
 
 class ForYouSettingsUpdate(BaseModel):
