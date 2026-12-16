@@ -1408,6 +1408,53 @@
         "title": "BackupOut",
         "type": "object"
       },
+      "BackupSettings": {
+        "properties": {
+          "daily_time": {
+            "default": "02:30",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Daily Time",
+            "type": "string"
+          },
+          "keep_daily": {
+            "default": 7,
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Keep Daily",
+            "type": "integer"
+          },
+          "keep_monthly": {
+            "default": 6,
+            "maximum": 36.0,
+            "minimum": 0.0,
+            "title": "Keep Monthly",
+            "type": "integer"
+          },
+          "keep_weekly": {
+            "default": 4,
+            "maximum": 52.0,
+            "minimum": 0.0,
+            "title": "Keep Weekly",
+            "type": "integer"
+          },
+          "monthly_day": {
+            "default": 1,
+            "maximum": 28.0,
+            "minimum": 1.0,
+            "title": "Monthly Day",
+            "type": "integer"
+          },
+          "weekly_day": {
+            "default": 7,
+            "maximum": 7.0,
+            "minimum": 1.0,
+            "title": "Weekly Day",
+            "type": "integer"
+          }
+        },
+        "title": "BackupSettings",
+        "type": "object"
+      },
       "BannerOut": {
         "description": "Public shape: only what the storefront needs.",
         "properties": {
@@ -9591,6 +9638,168 @@
           }
         ],
         "summary": "Create Download Link",
+        "tags": [
+          "admin: backups"
+        ]
+      }
+    },
+    "/api/v1/admin/backups/settings": {
+      "get": {
+        "operationId": "get_backup_settings_api_v1_admin_backups_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Backup Settings",
+        "tags": [
+          "admin: backups"
+        ]
+      },
+      "put": {
+        "description": "Schedule + how many to keep. The backup service reads it within ~30 seconds.",
+        "operationId": "put_backup_settings_api_v1_admin_backups_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Backup Settings",
+        "tags": [
+          "admin: backups"
+        ]
+      }
+    },
+    "/api/v1/admin/backups/{kind}/{stamp}": {
+      "delete": {
+        "description": "Removes one backup. The backup service deletes the files within ~30 seconds; the backup\ndisappears from the list straight away. (Audited like every other change.)",
+        "operationId": "delete_backup_api_v1_admin_backups__kind___stamp__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "stamp",
+            "required": true,
+            "schema": {
+              "title": "Stamp",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Delete Backup Api V1 Admin Backups  Kind   Stamp  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Backup",
         "tags": [
           "admin: backups"
         ]

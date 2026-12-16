@@ -1,4 +1,4 @@
-"""Backups for admins: list, back up now, and a one-time download link (zip)."""
+"""Backups for admins: list, back up now, delete, and a one-time download link (zip)."""
 
 import asyncio
 from dataclasses import asdict
@@ -11,9 +11,10 @@ from pydantic import BaseModel
 
 from app.core.config import get_settings
 from app.core.db import SessionLocal
-from app.core.deps import require_permission
+from app.core.deps import SessionDep, require_permission
 from app.modules.audit.models import AuditLog
 from app.modules.backups import service
+from app.modules.backups.settings import BackupSettings, load_backup_settings, save_backup_settings
 from app.modules.users.models import User
 
 admin_router = APIRouter(prefix="/admin/backups", tags=["admin: backups"])
@@ -52,11 +53,30 @@ async def list_backups(_: CanManage) -> BackupListOut:
     )
 
 
+@admin_router.get("/settings", response_model=BackupSettings)
+async def get_backup_settings(_: CanManage, session: SessionDep) -> BackupSettings:
+    return await load_backup_settings(session)
+
+
+@admin_router.put("/settings", response_model=BackupSettings)
+async def put_backup_settings(data: BackupSettings, _: CanManage, session: SessionDep) -> BackupSettings:
+    """Schedule + how many to keep. The backup service reads it within ~30 seconds."""
+    return await save_backup_settings(session, data)
+
+
 @admin_router.post("", status_code=status.HTTP_202_ACCEPTED)
 async def backup_now(_: CanManage) -> dict[str, int | str]:
     """The backup service picks this up within ~30 seconds; refresh the list to see it."""
     pending = await asyncio.to_thread(service.request_backup)
     return {"status": "requested", "pending_requests": pending}
+
+
+@admin_router.delete("/{kind}/{stamp}", status_code=status.HTTP_202_ACCEPTED)
+async def delete_backup(kind: str, stamp: str, _: CanManage) -> dict[str, str]:
+    """Removes one backup. The backup service deletes the files within ~30 seconds; the backup
+    disappears from the list straight away. (Audited like every other change.)"""
+    await asyncio.to_thread(service.request_delete, f"{kind}/{stamp}")
+    return {"status": "requested"}
 
 
 @admin_router.post("/download-link", response_model=DownloadLinkOut)

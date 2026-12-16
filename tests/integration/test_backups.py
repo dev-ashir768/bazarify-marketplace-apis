@@ -107,3 +107,39 @@ def test_stale_backup_requests_are_purged(tmp_path: Path, monkeypatch: pytest.Mo
     os.utime(stale, (old, old))
     assert service.pending_requests() == 0
     assert not stale.exists()
+
+
+async def test_delete_hides_backup_and_asks_the_backup_service(
+    client: AsyncClient, admin_headers: dict[str, str], backups_dir: Path
+) -> None:
+    monthly = backups_dir / "monthly" / "20261201T023000Z"
+    monthly.mkdir(parents=True)
+    for f in ("db.dump", "review-images.tgz", "SHA256SUMS"):
+        (monthly / f).write_bytes(b"x")
+    listed = (await client.get(f"{API}/admin/backups", headers=admin_headers)).json()["backups"]
+    assert {b["kind"] for b in listed} == {"daily", "monthly"}
+
+    gone = await client.delete(f"{API}/admin/backups/daily/20261203T023000Z", headers=admin_headers)
+    assert gone.status_code == 202
+    assert (backups_dir / ".deletes" / "daily__20261203T023000Z.del").is_file()
+    listed = (await client.get(f"{API}/admin/backups", headers=admin_headers)).json()["backups"]
+    assert [b["name"] for b in listed] == ["monthly/20261201T023000Z"]  # hidden until the service removes it
+
+    for bad in ("../x", "daily/../../x", "yearly/20261203T023000Z", "daily/20250101T000000Z"):
+        r = await client.delete(f"{API}/admin/backups/{bad}", headers=admin_headers)
+        assert r.status_code == 404, bad
+
+
+async def test_schedule_settings_default_save_and_validate(
+    client: AsyncClient, admin_headers: dict[str, str]
+) -> None:
+    url = f"{API}/admin/backups/settings"
+    first = (await client.get(url, headers=admin_headers)).json()
+    assert first["daily_time"] == "02:30" and first["keep_daily"] == 7 and first["keep_monthly"] == 6
+    changed = {**first, "daily_time": "21:15", "keep_daily": 14, "weekly_day": 5}
+    changed |= {"keep_weekly": 0, "monthly_day": 15}
+    assert (await client.put(url, headers=admin_headers, json=changed)).status_code == 200
+    assert (await client.get(url, headers=admin_headers)).json() == changed
+    for bad in ({"daily_time": "25:00"}, {"keep_daily": 0}, {"monthly_day": 31}, {"weekly_day": 8}):
+        assert (await client.put(url, headers=admin_headers, json={**changed, **bad})).status_code == 422, bad
+    await client.put(url, headers=admin_headers, json=first)  # leave the shared test database as found

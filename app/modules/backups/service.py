@@ -25,7 +25,8 @@ from app.core.redis import get_redis
 LINK_TTL = timedelta(minutes=10)
 STALE_REQUEST_TTL = timedelta(minutes=2)
 TOKEN_TYPE = "backup_download"
-NAME_RE = re.compile(r"^(daily|weekly)/(\d{8}T\d{6}Z)$")
+KINDS = ("daily", "weekly", "monthly")
+NAME_RE = re.compile(r"^(daily|weekly|monthly)/(\d{8}T\d{6}Z)$")
 BACKUP_FILES = ("db.dump", "review-images.tgz", "SHA256SUMS")
 
 RESTORE_README = """Bazarify backup {name}
@@ -68,14 +69,15 @@ def _dir_for(name: str) -> Path:
 
 def list_backups() -> list[BackupInfo]:
     out: list[BackupInfo] = []
-    for kind in ("daily", "weekly"):
+    deleting = _pending_delete_names()
+    for kind in KINDS:
         folder = _root() / kind
         if not folder.is_dir():
             continue
         for entry in folder.iterdir():
             name = f"{kind}/{entry.name}"
             m = NAME_RE.fullmatch(name)
-            if not m or not all((entry / f).is_file() for f in BACKUP_FILES):
+            if name in deleting or not m or not all((entry / f).is_file() for f in BACKUP_FILES):
                 continue
             created = datetime.strptime(m.group(2), "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
             size = sum((entry / f).stat().st_size for f in BACKUP_FILES)
@@ -83,14 +85,14 @@ def list_backups() -> list[BackupInfo]:
     return sorted(out, key=lambda b: (b.created_at, b.kind), reverse=True)
 
 
-def _purge_stale_requests() -> int:
+def _purge_stale(folder_name: str, pattern: str) -> int:
     """Drop request files the backup service never picked up (e.g. local dev without that container)."""
-    folder = _root() / ".requests"
+    folder = _root() / folder_name
     if not folder.is_dir():
         return 0
     cutoff = datetime.now(UTC).timestamp() - STALE_REQUEST_TTL.total_seconds()
     removed = 0
-    for path in folder.glob("*.req"):
+    for path in folder.glob(pattern):
         try:
             if path.stat().st_mtime < cutoff:
                 path.unlink(missing_ok=True)
@@ -98,6 +100,30 @@ def _purge_stale_requests() -> int:
         except OSError:
             continue
     return removed
+
+
+def _purge_stale_requests() -> int:
+    return _purge_stale(".requests", "*.req")
+
+
+def _pending_delete_names() -> set[str]:
+    """Backups an admin removed that the backup service hasn't deleted yet: hidden from the list."""
+    _purge_stale(".deletes", "*.del")
+    folder = _root() / ".deletes"
+    if not folder.is_dir():
+        return set()
+    return {p.stem.replace("__", "/", 1) for p in folder.glob("*.del")}
+
+
+def request_delete(name: str) -> None:
+    """Ask the backup service to delete a backup (the API can't: backups are root-owned, read-only to it)."""
+    _dir_for(name)  # must exist (also rejects path tricks)
+    folder = _root() / ".deletes"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{name.replace('/', '__')}.del").touch()
+    except PermissionError as exc:
+        raise AppError("Backup storage isn't writable by the API (is the backup service running?)") from exc
 
 
 def request_backup() -> int:
