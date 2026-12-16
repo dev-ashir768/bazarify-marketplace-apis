@@ -85,6 +85,30 @@ async def test_first_sign_in_creates_a_verified_customer_without_password(
     assert bad.status_code == 401 and bad.json()["error"]["message"] == "Invalid email or password"
 
 
+async def test_profile_picture_is_saved_refreshed_and_only_from_google(client: AsyncClient) -> None:
+    sub = uuid.uuid4().hex
+    pic = "https://lh3.googleusercontent.com/a/abc=s96-c"
+    first = await google_login(client, id_token(sub=sub, picture=pic))
+    me = (await client.get(f"{API}/users/profile", headers=bearer(first))).json()
+    assert me["avatar_url"] == pic
+
+    # a new photo replaces it; a token without one keeps the old
+    new = "https://lh3.googleusercontent.com/a/new=s96-c"
+    again = await google_login(client, id_token(sub=sub, picture=new))
+    assert (await client.get(f"{API}/users/profile", headers=bearer(again))).json()["avatar_url"] == new
+    none = await google_login(client, id_token(sub=sub))
+    assert (await client.get(f"{API}/users/profile", headers=bearer(none))).json()["avatar_url"] == new
+
+    # other hosts / schemes are ignored
+    for bad in (
+        "https://evil.example.com/x.png",
+        "http://lh3.googleusercontent.com/x",
+        "javascript:alert(1)",
+    ):
+        r = await google_login(client, id_token(picture=bad))
+        assert (await client.get(f"{API}/users/profile", headers=bearer(r))).json()["avatar_url"] is None
+
+
 async def test_same_google_account_follows_an_email_change(client: AsyncClient) -> None:
     sub = uuid.uuid4().hex
     first = await google_login(client, id_token(sub=sub, email=f"a-{uuid.uuid4().hex[:6]}@example.com"))

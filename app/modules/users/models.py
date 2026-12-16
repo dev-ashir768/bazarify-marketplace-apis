@@ -63,6 +63,7 @@ class User(TimestampMixin, Base):
     full_name: Mapped[str | None] = mapped_column(String(200))
     phone: Mapped[str | None] = mapped_column(String(20))  # +92..., for COD delivery calls
     # Set once the owner proved the address (Google says so, or they used a reset link).
+    avatar_url: Mapped[str | None] = mapped_column(String(500))  # Google profile picture
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     roles: Mapped[list[Role]] = relationship(secondary=user_roles, lazy="selectin")

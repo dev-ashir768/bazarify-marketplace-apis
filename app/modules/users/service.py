@@ -80,6 +80,8 @@ class AuthService:
             raise PermissionDeniedError(STAFF_USE_PASSWORD)
         identity.last_login_at = datetime.now(UTC)
         identity.email = profile.email
+        if profile.picture:  # keep it current; a token without one never clears an existing avatar
+            user.avatar_url = profile.picture
         return await self._issue(user, family_id=uuid.uuid4(), client=client)
 
     async def _google_identity(self, subject: str) -> AuthIdentity | None:
@@ -95,6 +97,7 @@ class AuthService:
                 email=profile.email,
                 password_hash=None,
                 full_name=profile.name,
+                avatar_url=profile.picture,
                 email_verified_at=datetime.now(UTC),
                 roles=roles,
             )

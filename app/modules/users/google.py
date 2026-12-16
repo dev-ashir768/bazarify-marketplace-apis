@@ -10,6 +10,7 @@ import asyncio
 import time
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import jwt
@@ -32,6 +33,7 @@ class GoogleProfile:
     subject: str  # Google's stable account id ("sub")
     email: str
     name: str | None
+    picture: str | None = None  # https://…googleusercontent.com/… (only that host is kept)
 
 
 class _KeyCache:
@@ -82,6 +84,18 @@ def client_ids() -> list[str]:
     return [c.strip() for c in get_settings().google_client_ids.split(",") if c.strip()]
 
 
+def _safe_picture(value: object) -> str | None:
+    """Google serves avatars from *.googleusercontent.com; anything else is ignored."""
+    if not isinstance(value, str) or len(value) > 500:
+        return None
+    parts = urlsplit(value)
+    host = parts.hostname or ""
+    ok = parts.scheme == "https" and (
+        host == "googleusercontent.com" or host.endswith(".googleusercontent.com")
+    )
+    return value if ok else None
+
+
 async def verify_id_token(credential: str, *, nonce: str | None = None) -> GoogleProfile:
     ids = client_ids()
     if not ids:
@@ -107,4 +121,9 @@ async def verify_id_token(credential: str, *, nonce: str | None = None) -> Googl
     email = claims.get("email")
     if not email or claims.get("email_verified") is not True:
         raise AuthenticationError("Your Google account's email isn't verified.")
-    return GoogleProfile(subject=str(claims["sub"]), email=str(email).lower(), name=claims.get("name"))
+    return GoogleProfile(
+        subject=str(claims["sub"]),
+        email=str(email).lower(),
+        name=claims.get("name"),
+        picture=_safe_picture(claims.get("picture")),
+    )

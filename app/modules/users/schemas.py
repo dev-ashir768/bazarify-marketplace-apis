@@ -39,6 +39,7 @@ class UserOut(BaseModel):
     is_active: bool
     roles: list[str] = []
     phone: str | None = None
+    avatar_url: str | None = None
     email_verified: bool = False
     has_password: bool = True  # False for Google sign-ups until they choose one
     providers: list[str] = []  # linked sign-in providers, e.g. ["google"]
@@ -52,6 +53,7 @@ class UserOut(BaseModel):
             is_active=user.is_active,
             roles=[r.name for r in user.roles],
             phone=user.phone,
+            avatar_url=user.avatar_url,
             email_verified=user.email_verified_at is not None,
             has_password=user.has_password,
             providers=providers or [],
