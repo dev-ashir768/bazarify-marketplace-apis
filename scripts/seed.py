@@ -38,6 +38,7 @@ MENUS: list[tuple] = [
         ],
     ),
     ("orders", "Orders", "shopping-cart", "/orders", "orders:read", []),
+    ("customers", "Customers", "users-round", "/customers", "customers:read", []),
     (
         "providers",
         "Providers",

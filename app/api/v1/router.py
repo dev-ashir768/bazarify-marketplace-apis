@@ -5,6 +5,7 @@ from app.api.v1.admin import analytics as admin_analytics
 from app.api.v1.admin import backups as admin_backups
 from app.api.v1.admin import banners as admin_banners
 from app.api.v1.admin import catalog as admin_catalog
+from app.api.v1.admin import customers as admin_customers
 from app.api.v1.admin import images as admin_images
 from app.api.v1.admin import menus as admin_menus
 from app.api.v1.admin import orders as admin_orders
@@ -55,5 +56,6 @@ api_router.include_router(admin_system.router)
 api_router.include_router(admin_backups.admin_router)
 api_router.include_router(admin_backups.public_router)
 api_router.include_router(admin_orders.router)
+api_router.include_router(admin_customers.router)
 api_router.include_router(admin_stores.router)
 api_router.include_router(admin_banners.router)

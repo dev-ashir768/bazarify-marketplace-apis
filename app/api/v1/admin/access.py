@@ -20,7 +20,7 @@ from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import AppError, ConflictError, NotFoundError, PermissionDeniedError
 from app.modules.audit.models import AuditLog
 from app.modules.notifications.tasks import kick as kick_email
-from app.modules.users.models import SUPER_ADMIN, SYSTEM_ROLES, Permission, Role, User
+from app.modules.users.models import CUSTOMER, SUPER_ADMIN, SYSTEM_ROLES, Permission, Role, User
 from app.modules.users.repository import UserRepository
 from app.modules.users.service import AuthService
 
@@ -223,7 +223,7 @@ async def list_users(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> Page[AdminUserOut]:
-    query = select(User)
+    query = select(User).where(User.roles.any(Role.name != CUSTOMER))  # shoppers are under /admin/customers
     if q:
         like = f"%{q.strip()}%"
         query = query.where(or_(User.email.ilike(like), User.full_name.ilike(like)))
