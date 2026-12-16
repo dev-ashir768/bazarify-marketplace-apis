@@ -312,6 +312,18 @@ class ReviewService:
         return image
 
     # Moderation ----------------------------------------------------------------
+    async def remove_image(self, review_id: uuid.UUID, image_id: uuid.UUID, user: User) -> None:
+        r = await self._own(review_id, user)
+        image = await self.s.get(ReviewImage, image_id)
+        if not image or image.review_id != r.id:
+            raise NotFoundError("Image not found")
+        key = image.storage_key
+        await self.s.delete(image)
+        await self.s.flush()
+        # Files are content-addressed, so another image may share this one.
+        if not await self.s.scalar(select(func.count()).where(ReviewImage.storage_key == key)):
+            await get_review_storage().delete(key)
+
     async def moderate(self, review_id: uuid.UUID, admin: User, action: str, reason: str | None) -> Review:
         r = await self.get(review_id, for_update=True)
         target = {

@@ -162,6 +162,16 @@ async def upload_review_image(
     return ReviewImageOut(id=image.id, url=review_image_url(image.id), width=image.width, height=image.height)
 
 
+@router.delete("/reviews/{review_id}/images/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_review_image(
+    review_id: uuid.UUID, image_id: uuid.UUID, user: CurrentUser, session: SessionDep
+) -> Response:
+    await ReviewService(session).remove_image(review_id, image_id, user)
+    await session.commit()
+    notify_website_revalidate([REVIEWS])
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/reviews/images/{image_id}", response_class=Response)
 async def serve_review_image(image_id: uuid.UUID, session: SessionDep) -> Response:
     image = await session.get(ReviewImage, image_id)

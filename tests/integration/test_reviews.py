@@ -204,6 +204,22 @@ async def test_review_images(sessionmaker: Any, client: AsyncClient, review_stor
     )
     assert stranger.status_code == 403
 
+    # Only the author can remove a photo; it is gone from the page and from storage.
+    other_review = (await _review(client, product, other)).json()["id"]
+    gone = f"{API}/reviews/{rid}/images/{img['id']}"
+    assert (await client.delete(gone, headers=other)).status_code == 403
+    assert (
+        await client.delete(f"{API}/reviews/{other_review}/images/{img['id']}", headers=other)
+    ).status_code == 404
+    assert (await client.delete(gone, headers=author)).status_code == 204
+    assert (await client.get(img["url"])).status_code == 404
+    assert (await client.delete(gone, headers=author)).status_code == 404
+    again = await client.post(
+        f"{API}/reviews/{rid}/images", headers=author, files={"file": ("p.jpg", data, "image/jpeg")}
+    )
+    assert again.status_code == 201
+    img = again.json()
+
     # Deleting the review removes it, its images and the stored file.
     assert (await client.delete(f"{API}/reviews/{rid}", headers=author)).status_code == 204
     assert (await client.get(img["url"])).status_code == 404
