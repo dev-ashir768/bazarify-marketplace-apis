@@ -18926,6 +18926,73 @@
         ]
       }
     },
+    "/api/v1/products/{product_id}/reviews/mine": {
+      "get": {
+        "description": "The signed-in shopper's own review of this product (any status), or null.",
+        "operationId": "my_review_api_v1_products__product_id__reviews_mine_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MyReviewOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response My Review Api V1 Products  Product Id  Reviews Mine Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Review",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
     "/api/v1/recommendations": {
       "get": {
         "operationId": "for_you_api_v1_recommendations_get",

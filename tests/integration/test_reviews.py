@@ -252,3 +252,28 @@ async def test_rate_limit_counter(monkeypatch: pytest.MonkeyPatch) -> None:
     scope = f"test:{uuid.uuid4().hex}"
     results = [await hit(scope, "user", limit=2, window_s=60) for _ in range(3)]
     assert results == [True, True, False]
+
+
+async def test_my_review_edit_and_delete(sessionmaker: Any, client: AsyncClient) -> None:
+    product = await _product(sessionmaker, 71)
+    me, other = await _user(client), await _user(client)
+    mine = f"{API}/products/{product}/reviews/mine"
+
+    assert (await client.get(mine, headers=me)).json() is None
+    assert (await client.get(mine)).status_code == 401
+
+    created = (await _review(client, product, me, rating=4, title="Solid")).json()
+    got = (await client.get(mine, headers=me)).json()
+    assert got["id"] == created["id"] and got["rating"] == 4 and got["status"] == "approved"
+    assert (await client.get(mine, headers=other)).json() is None  # never someone else's
+
+    patched = await client.patch(
+        f"{API}/reviews/{created['id']}", headers=me, json={"rating": 2, "body": GOOD}
+    )
+    assert patched.status_code == 200 and patched.json()["rating"] == 2
+    assert (
+        await client.patch(f"{API}/reviews/{created['id']}", headers=other, json={"rating": 1})
+    ).status_code == 403
+
+    assert (await client.delete(f"{API}/reviews/{created['id']}", headers=me)).status_code == 204
+    assert (await client.get(mine, headers=me)).json() is None

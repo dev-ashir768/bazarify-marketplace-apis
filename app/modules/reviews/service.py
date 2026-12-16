@@ -143,6 +143,13 @@ class ReviewService:
             await self.refresh_aggregate(r.product_id)
 
     # Customer actions --------------------------------------------------------
+    async def mine(self, product_id: uuid.UUID, user: User) -> Review | None:
+        """The shopper's own review of a product, in any status (None if they haven't written one)."""
+        product = await self.product(product_id)
+        return await self.s.scalar(
+            select(Review).where(Review.product_id == product.id, Review.user_id == user.id)
+        )
+
     async def create(self, product_id: uuid.UUID, user: User, data: ReviewIn) -> Review:
         product = await self.product(product_id)
         status, reason = self._initial_status(data.title, data.body)

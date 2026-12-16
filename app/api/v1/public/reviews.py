@@ -70,6 +70,14 @@ async def rating_summary(product_id: uuid.UUID, session: SessionDep) -> RatingSu
     return await svc.summary((await svc.product(product_id)).id)
 
 
+@router.get("/products/{product_id}/reviews/mine", response_model=MyReviewOut | None)
+async def my_review(product_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> MyReviewOut | None:
+    """The signed-in shopper's own review of this product (any status), or null."""
+    svc = ReviewService(session)
+    review = await svc.mine(product_id, user)
+    return await _mine(svc, review) if review else None
+
+
 @router.post(
     "/products/{product_id}/reviews",
     response_model=MyReviewOut,
