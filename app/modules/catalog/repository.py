@@ -6,6 +6,7 @@ from typing import Any, Literal
 from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.text import normalize_code, slugify
 from app.modules.catalog.models import (
@@ -50,6 +51,17 @@ class CatalogRepository:
 
     async def list_categories(self) -> Sequence[Category]:
         return (await self.session.scalars(select(Category).order_by(Category.path))).all()
+
+    async def category_product_counts(self) -> dict[uuid.UUID, int]:
+        """Visible (ACTIVE) products per category, counting each category's subcategories too."""
+        sub = aliased(Category)
+        rows = await self.session.execute(
+            select(Category.id, func.count(Product.id))
+            .join(sub, or_(sub.path == Category.path, sub.path.like(Category.path + "/%")))
+            .join(Product, and_(Product.category_id == sub.id, Product.status == ProductStatus.ACTIVE))
+            .group_by(Category.id)
+        )
+        return {cid: int(n) for cid, n in rows}
 
     async def get_category(self, category_id: uuid.UUID) -> Category | None:
         return await self.session.get(Category, category_id)

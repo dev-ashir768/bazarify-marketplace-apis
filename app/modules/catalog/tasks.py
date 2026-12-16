@@ -6,7 +6,7 @@ import uuid
 from sqlalchemy import or_, select
 
 from app.core.db import worker_sessionmaker
-from app.core.website_cache import CATALOG, CATEGORIES, PRODUCT, notify_website_revalidate
+from app.core.website_cache import CATALOG, CATEGORIES, PRODUCT, STORES, notify_website_revalidate
 from app.modules.catalog.normalizer import Normalizer, NormalizeStats
 from app.modules.providers import adapters as _adapters  # noqa: F401 - registers adapters
 from app.modules.providers.models import ProviderRawProduct
@@ -34,7 +34,8 @@ def normalize_provider(provider_id: str) -> dict[str, int]:
         celery_app.send_task(SYNC_IMAGES_TASK, args=[touched[i : i + IMAGE_SYNC_CHUNK]])
     enqueue_search_index(touched)
     if touched:
-        notify_website_revalidate([CATALOG, PRODUCT, CATEGORIES])
+        # STORES too: a store imported for the first time shows up right away.
+        notify_website_revalidate([CATALOG, PRODUCT, CATEGORIES, STORES])
     return stats.as_dict()
 
 

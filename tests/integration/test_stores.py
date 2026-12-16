@@ -7,7 +7,7 @@ from typing import Any
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
-from app.modules.catalog.models import ProductOffer
+from app.modules.catalog.models import Category, Product, ProductOffer
 from app.modules.providers.repository import ProviderRepository
 from app.modules.providers.schemas import ProviderCreate
 from app.modules.providers.service import ProviderService
@@ -137,3 +137,47 @@ async def test_admin_hide_survives_sync_and_blocks_checkout(
         await client.get(f"{API}/admin/stores", headers=admin_headers, params={"provider_id": str(pid)})
     ).json()
     assert admin_list["total"] == 2 and all(i["listed_by_provider"] for i in admin_list["items"])
+
+
+async def test_storefront_hides_empty_stores(sessionmaker: Any, client: AsyncClient) -> None:
+    """A store with nothing to buy yet (just imported) stays off the public list; admins still see it."""
+    _, cfg = await _setup(sessionmaker)
+    tag = uuid.uuid4().hex[:8]
+    async with sessionmaker() as s:
+        s.add(Store(slug=f"empty-{tag}", name=f"Empty {tag}", status=StoreStatus.ACTIVE))
+        await s.commit()
+
+    listed = (await client.get(f"{API}/stores", params={"limit": 100})).json()
+    names = {i["name"] for i in listed["items"]}
+    assert f"Empty {tag}" not in names
+    assert any(n.endswith(cfg["id_prefix"]) for n in names)  # stores with products stay
+    assert all(i["product_count"] > 0 for i in listed["items"])
+
+
+async def test_categories_count_and_hide_empty(sessionmaker: Any, client: AsyncClient) -> None:
+    pid, _ = await _setup(sessionmaker)
+    tag = uuid.uuid4().hex[:6]
+    product = (await _products_for(sessionmaker, pid))[0]
+    parent, child, empty = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    async with sessionmaker() as s:
+        s.add(Category(id=parent, name="Parent", slug=f"p{tag}", path=f"p{tag}"))
+        await s.flush()
+        s.add_all(
+            [
+                Category(id=child, parent_id=parent, name="Child", slug="c", path=f"p{tag}/c"),
+                Category(id=empty, name="Empty", slug=f"e{tag}", path=f"e{tag}"),
+            ]
+        )
+        await s.flush()
+        (await s.get(Product, product.id)).category_id = child  # type: ignore[union-attr]
+        await s.commit()
+
+    everything = {c["id"]: c for c in (await client.get(f"{API}/categories")).json()}
+    assert everything[str(empty)]["product_count"] == 0  # admins still list every category
+    assert everything[str(child)]["product_count"] == 1
+    assert everything[str(parent)]["product_count"] == 1  # a parent counts its subcategories
+
+    shown = {
+        c["id"] for c in (await client.get(f"{API}/categories", params={"only_with_products": True})).json()
+    }
+    assert {str(parent), str(child)} <= shown and str(empty) not in shown

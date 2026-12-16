@@ -2284,6 +2284,54 @@
         "title": "CategoryRef",
         "type": "object"
       },
+      "CategoryWithCount": {
+        "description": "Public category: `product_count` = visible products in it and in its subcategories.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "product_count": {
+            "default": 0,
+            "title": "Product Count",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent_id",
+          "name",
+          "slug",
+          "path"
+        ],
+        "title": "CategoryWithCount",
+        "type": "object"
+      },
       "CitiesOut": {
         "properties": {
           "cities": {
@@ -17542,13 +17590,27 @@
     "/api/v1/categories": {
       "get": {
         "operationId": "list_categories_api_v1_categories_get",
+        "parameters": [
+          {
+            "description": "Storefront mode: hide categories nobody can buy from yet",
+            "in": "query",
+            "name": "only_with_products",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Storefront mode: hide categories nobody can buy from yet",
+              "title": "Only With Products",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/CategoryOut"
+                    "$ref": "#/components/schemas/CategoryWithCount"
                   },
                   "title": "Response List Categories Api V1 Categories Get",
                   "type": "array"
@@ -17556,6 +17618,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
           },
           "default": {
             "content": {

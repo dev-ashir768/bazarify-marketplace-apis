@@ -20,6 +20,7 @@ from app.modules.catalog.schemas import (
     AdminProductDetail,
     AdminProductItem,
     CategoryOut,
+    CategoryWithCount,
     MatchCandidateDetail,
     MatchCandidateOut,
     OfferOut,
@@ -356,5 +357,11 @@ class CatalogService:
             raise ConflictError(f"Candidate already {c.status.value}")
         return c
 
-    async def categories(self) -> Sequence[CategoryOut]:
-        return [CategoryOut.model_validate(c) for c in await self.repo.list_categories()]
+    async def categories(self, *, only_with_products: bool = False) -> Sequence[CategoryWithCount]:
+        counts = await self.repo.category_product_counts()
+        out = [
+            CategoryWithCount.model_validate(c).model_copy(update={"product_count": counts.get(c.id, 0)})
+            for c in await self.repo.list_categories()
+        ]
+        # A parent stays whenever any of its subcategories has products (its count includes them).
+        return [c for c in out if c.product_count > 0] if only_with_products else out

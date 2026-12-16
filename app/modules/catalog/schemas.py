@@ -28,6 +28,12 @@ class CategoryOut(_ORM):
     path: str
 
 
+class CategoryWithCount(CategoryOut):
+    """Public category: `product_count` = visible products in it and in its subcategories."""
+
+    product_count: int = 0
+
+
 class ProductListItem(_ORM):
     id: uuid.UUID
     slug: str

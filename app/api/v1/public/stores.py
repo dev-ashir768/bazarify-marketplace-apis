@@ -1,7 +1,7 @@
 """Storefronts. A store's products: GET /products/search?store=<slug> (search, facets, sorting)."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict
@@ -34,7 +34,7 @@ class StorePage(BaseModel):
     offset: int
 
 
-def _product_count() -> object:
+def _product_count() -> Any:
     return (
         select(func.count(func.distinct(ProductVariant.product_id)))
         .join(ProductOffer, ProductOffer.variant_id == ProductVariant.id)
@@ -57,13 +57,17 @@ async def list_stores(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> StorePage:
     count = _product_count()
-    query = select(Store, count.label("product_count")).where(Store.status == StoreStatus.ACTIVE)  # type: ignore[attr-defined]
+    # A store with nothing to buy yet (just imported, or all offers inactive) stays off the storefront.
+    query = select(Store, count.label("product_count")).where(
+        Store.status == StoreStatus.ACTIVE,
+        count > 0,
+    )
     if q:
         query = query.where(Store.name.ilike(f"%{q.strip()}%"))
     if city:
         query = query.where(func.lower(Store.city) == city.strip().lower())
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
-    rows = await session.execute(query.order_by(count.desc(), Store.name).limit(limit).offset(offset))  # type: ignore[attr-defined]
+    rows = await session.execute(query.order_by(count.desc(), Store.name).limit(limit).offset(offset))
     items = [StoreOut.model_validate(s).model_copy(update={"product_count": n}) for s, n in rows]
     return StorePage(items=items, total=total, limit=limit, offset=offset)
 
@@ -72,7 +76,7 @@ async def list_stores(
 async def get_store(slug: str, session: SessionDep) -> StoreOut:
     row = (
         await session.execute(
-            select(Store, _product_count().label("n")).where(  # type: ignore[attr-defined]
+            select(Store, _product_count().label("n")).where(
                 Store.slug == slug, Store.status == StoreStatus.ACTIVE
             )
         )

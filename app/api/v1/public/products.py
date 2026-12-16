@@ -5,7 +5,7 @@ from fastapi import APIRouter, Query
 
 from app.core.deps import SessionDep
 from app.modules.catalog.repository import CatalogRepository, ProductSort
-from app.modules.catalog.schemas import CategoryOut, OfferOut, Page, ProductDetail, ProductListItem
+from app.modules.catalog.schemas import CategoryWithCount, OfferOut, Page, ProductDetail, ProductListItem
 from app.modules.catalog.service import CatalogService
 
 router = APIRouter(tags=["catalog"])
@@ -49,6 +49,11 @@ async def get_product_offers(id_or_slug: str, session: SessionDep) -> list[Offer
     return await _svc(session).public_offers(id_or_slug)
 
 
-@router.get("/categories", response_model=list[CategoryOut])
-async def list_categories(session: SessionDep) -> list[CategoryOut]:
-    return list(await _svc(session).categories())
+@router.get("/categories", response_model=list[CategoryWithCount])
+async def list_categories(
+    session: SessionDep,
+    only_with_products: Annotated[
+        bool, Query(description="Storefront mode: hide categories nobody can buy from yet")
+    ] = False,
+) -> list[CategoryWithCount]:
+    return list(await _svc(session).categories(only_with_products=only_with_products))
