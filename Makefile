@@ -1,7 +1,7 @@
 .PHONY: infra dev worker migrate migration test lint fmt openapi seed seed-demo
 
 infra:      ## start local postgres/redis/opensearch
-	docker compose --env-file .env -f docker/docker-compose.dev.yml up -d
+	docker compose --env-file .env.development -f docker/docker-compose.dev.yml up -d
 dev:        ## run API with reload
 	uv run uvicorn app.main:app --reload
 worker:

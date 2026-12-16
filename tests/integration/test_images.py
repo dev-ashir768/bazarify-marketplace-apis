@@ -257,6 +257,18 @@ async def test_admin_image_endpoints(
 
     re = await client.post(f"{API}/admin/images/{img.id}/reprocess", headers=h)
     assert re.status_code == 202
+    before = len(env["sent"])
+    bulk = await client.post(f"{API}/admin/images/reprocess", headers=h, json={"image_ids": [str(img.id)]})
+    assert bulk.status_code == 202 and bulk.json() == {"queued": 1}
+    every = await client.post(
+        f"{API}/admin/images/reprocess", headers=h, json={"all_matching": True, "product_id": str(pid)}
+    )
+    assert every.status_code == 202 and every.json()["queued"] >= 1
+    assert len(env["sent"]) - before == 1 + every.json()["queued"]
+    both = await client.post(
+        f"{API}/admin/images/reprocess", headers=h, json={"all_matching": True, "image_ids": [str(img.id)]}
+    )
+    assert both.status_code == 422
     cl = await client.post(f"{API}/admin/images/cache/cleanup", headers=h, json={"clear_all": False})
     assert cl.status_code == 202
     names = [n for n, _, _ in env["sent"]]

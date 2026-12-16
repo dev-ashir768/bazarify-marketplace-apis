@@ -73,7 +73,9 @@ class SearchService:
     async def _diversified_by_category(self, p: SearchParams) -> SearchResponse:
         """Round-robin root categories so one hot category cannot fill the first page."""
         roots = list(
-            await self.s.scalars(select(Category.path).where(Category.parent_id.is_(None)).order_by(Category.name))
+            await self.s.scalars(
+                select(Category.path).where(Category.parent_id.is_(None)).order_by(Category.name)
+            )
         )
         if len(roots) <= 1:
             return await self._search_once(replace(p, diversify=None))
@@ -171,7 +173,9 @@ class SearchService:
                     buckets.append(
                         (
                             await self._db_fallback(
-                                replace(p, category=path, offset=0, limit=need, diversify=None, with_facets=False)
+                                replace(
+                                    p, category=path, offset=0, limit=need, diversify=None, with_facets=False
+                                )
                             )
                         ).items
                     )

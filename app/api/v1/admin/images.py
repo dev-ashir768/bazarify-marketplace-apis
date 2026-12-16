@@ -2,6 +2,7 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, status
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select, update
 
 from app.core.deps import SessionDep, require_permission
@@ -62,6 +63,81 @@ async def cache_cleanup(data: CacheCleanupIn, _: CanManage) -> dict[str, str]:
     return {"task_id": task.id}
 
 
+def _filtered(
+    q: Any,
+    product_id: uuid.UUID | None,
+    quality_status: QualityStatus | None,
+    processing_status: ProcessingStatus | None,
+    include_inactive: bool,
+) -> Any:
+    """The image list's filters (shared by the list and bulk re-process)."""
+    if product_id:
+        q = q.where(ProductImage.product_id == product_id)
+    if quality_status:
+        q = q.where(ProductImage.quality_status == quality_status)
+    if processing_status:
+        q = q.where(ProductImage.processing_status == processing_status)
+    if not include_inactive:
+        q = q.where(ProductImage.is_active.is_(True))
+    return q
+
+
+MAX_BULK_REPROCESS = 5000
+
+
+class BulkReprocessIn(BaseModel):
+    """Either `image_ids`, or `all_matching` with the same filters as the list."""
+
+    image_ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=500)
+    all_matching: bool = False
+    product_id: uuid.UUID | None = None
+    quality_status: QualityStatus | None = None
+    processing_status: ProcessingStatus | None = None
+    include_inactive: bool = False
+
+    @model_validator(mode="after")
+    def _one_target(self) -> "BulkReprocessIn":
+        if bool(self.image_ids) == self.all_matching:
+            raise ValueError("Send either image_ids or all_matching=true")
+        return self
+
+
+@router.post("/images/reprocess", status_code=status.HTTP_202_ACCEPTED)
+async def reprocess_images(data: BulkReprocessIn, _: CanManage, session: SessionDep) -> dict[str, int]:
+    """Download and check many images again (e.g. every "Inaccessible" one after a vendor fixed
+    their links). Queued on the images worker; the list shows them as processing meanwhile."""
+    q = update(ProductImage)
+    if data.image_ids:
+        q = q.where(ProductImage.id.in_(data.image_ids))
+    else:
+        q = _filtered(q, data.product_id, data.quality_status, data.processing_status, data.include_inactive)
+        count = await session.scalar(
+            select(func.count()).select_from(
+                _filtered(
+                    select(ProductImage.id),
+                    data.product_id,
+                    data.quality_status,
+                    data.processing_status,
+                    data.include_inactive,
+                ).subquery()
+            )
+        )
+        if (count or 0) > MAX_BULK_REPROCESS:
+            raise AppError(
+                f"{count} images match; re-process at most {MAX_BULK_REPROCESS} at once. Narrow the filters."
+            )
+    rows = await session.execute(
+        q.values(processing_status=ProcessingStatus.PENDING)
+        .returning(ProductImage.id)
+        .execution_options(synchronize_session=False)
+    )
+    ids = [str(r[0]) for r in rows]
+    await session.commit()
+    for image_id in ids:
+        celery_app.send_task(TASKS + "process_image", args=[image_id], kwargs={"force": True})
+    return {"queued": len(ids)}
+
+
 @router.get("/images", response_model=Page[ImageAdminOut])
 async def list_images(
     _: CanRead,
@@ -73,15 +149,7 @@ async def list_images(
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Page[ImageAdminOut]:
-    q = select(ProductImage)
-    if product_id:
-        q = q.where(ProductImage.product_id == product_id)
-    if quality_status:
-        q = q.where(ProductImage.quality_status == quality_status)
-    if processing_status:
-        q = q.where(ProductImage.processing_status == processing_status)
-    if not include_inactive:
-        q = q.where(ProductImage.is_active.is_(True))
+    q = _filtered(select(ProductImage), product_id, quality_status, processing_status, include_inactive)
     total = await session.scalar(select(func.count()).select_from(q.subquery())) or 0
     rows = await session.scalars(
         q.order_by(ProductImage.product_id, ProductImage.sort_order).limit(limit).offset(offset)

@@ -17,7 +17,9 @@ def _product_index_pattern() -> str:
 
 async def _product_index_names(client: AsyncOpenSearch) -> list[str]:
     try:
-        resp = await client.indices.get(index=_product_index_pattern(), allow_no_indices=True, expand_wildcards="open")
+        resp = await client.indices.get(
+            index=_product_index_pattern(), allow_no_indices=True, expand_wildcards="open"
+        )
     except NotFoundError:
         return []
     return sorted(n for n in resp if not n.startswith("."))
@@ -60,7 +62,10 @@ async def clear_read_only(client: AsyncOpenSearch) -> dict[str, Any]:
         )
         cleared_indices = names
     await client.cluster.put_settings(
-        body={"persistent": {"cluster.blocks.read_only_allow_delete": None}, "transient": {"cluster.blocks.read_only_allow_delete": None}}
+        body={
+            "persistent": {"cluster.blocks.read_only_allow_delete": None},
+            "transient": {"cluster.blocks.read_only_allow_delete": None},
+        }
     )
     still = await read_only_blocked(client)
     log.info("search_read_only_cleared", indices=len(cleared_indices), still_blocked=still)
