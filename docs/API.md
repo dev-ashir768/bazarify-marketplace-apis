@@ -2,7 +2,7 @@
 
 For the website (`bazarify.app`) and portal (`portal.bazarify.app`) teams. The complete reference
 (every endpoint, field and enum) is [`openapi.json`](openapi.json): open it in Swagger Editor or
-Postman, or run the API locally and visit `http://localhost:3/docs`.
+Postman, or run the API locally and visit `http://localhost:8003/docs`.
 
 | | |
 |---|---|
