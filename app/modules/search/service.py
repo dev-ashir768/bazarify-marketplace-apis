@@ -27,8 +27,8 @@ from app.modules.search.schemas import (
     SuggestProduct,
     SuggestResponse,
 )
-from app.modules.storeorder.mix import mix_by_store
-from app.modules.storeorder.service import store_order
+from app.modules.storeorder.mix import featured_first, mix_by_store
+from app.modules.storeorder.service import Lineup, lineup
 
 log = get_logger(__name__)
 UNAVAILABLE = (OSConnectionError, TransportError, NotFoundError, TimeoutError)
@@ -49,8 +49,12 @@ class SearchService:
         self.client = client
 
     async def search(self, p: SearchParams) -> SearchResponse:
-        if p.sort == "relevance" and not p.boosts:
+        if p.sort in ("relevance", "popularity") and not p.boosts:
             p = replace(p, boosts=[(b.filter, b.weight) for b in await active_boosts(self.s)])
+        if p.boosts and not p.q and p.sort == "popularity":
+            # Plain browsing sorts by a field, which ignores boosts; the ranking score keeps the
+            # same spirit (popularity is one of its factors) and lets a live promotion lift products.
+            p = replace(p, sort="relevance")
         if p.diversify == "category" and _can_diversify(p):
             return await self._diversified_by_category(p)
         return await self._search_once(p)
@@ -110,18 +114,28 @@ class SearchService:
         )
 
     async def _search_once(self, p: SearchParams) -> SearchResponse:
-        if _mixable(p) and (order := await store_order(self.s)):
-            return await self._mixed(p, order)
+        if _mixable(p) and (lead := await lineup(self.s)).order:
+            return await self._mixed(p, lead)
         return await self._plain(p)
 
-    async def _mixed(self, p: SearchParams, order: list[str]) -> SearchResponse:
+    async def _mixed(self, p: SearchParams, lead: Lineup) -> SearchResponse:
         """Browse lists: the admin's stores lead, a few products each per round (see storeorder.mix)."""
         if p.offset >= MIX_WINDOW:
             return await self._plain(p)
         wide = await self._plain(replace(p, offset=0, limit=MIX_WINDOW), keep_stores=True)
-        entries = [(i, i.stores) for i in wide.items]
-        mixed = mix_by_store(entries, order)
-        for item in wide.items:
+        items = list(wide.items)
+        featured = [pid for slug in lead.order for pid in lead.featured.get(slug, [])]
+        have = {i.id for i in items}
+        if missing := [pid for pid in featured if pid not in have]:
+            # featured products outside the top window still lead (same category etc. filters apply)
+            extra = await self._plain(
+                replace(p, offset=0, limit=len(missing), only={"terms": {"id": missing}}, boosts=[]),
+                keep_stores=True,
+            )
+            items.extend(extra.items)
+        entries = featured_first([(i, i.stores) for i in items], featured, key=lambda i: i.id)
+        mixed = mix_by_store(entries, lead.order)
+        for item in items:
             item.stores = []  # internal: not part of the public response
         return wide.model_copy(
             update={"items": mixed[p.offset : p.offset + p.limit], "limit": p.limit, "offset": p.offset}

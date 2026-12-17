@@ -8,9 +8,18 @@ stores instead of one store's whole catalog:
 """
 
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 RUN = 3
+
+
+def featured_first[T](
+    entries: Sequence[tuple[T, Sequence[str]]], featured_ids: Sequence[str], key: Callable[[T], str]
+) -> list[tuple[T, Sequence[str]]]:
+    """Move the admin's featured products to the front (in the order given); the rest keep score order."""
+    position = {pid: i for i, pid in enumerate(featured_ids)}
+    lead = sorted((e for e in entries if key(e[0]) in position), key=lambda e: position[key(e[0])])
+    return [*lead, *(e for e in entries if key(e[0]) not in position)]
 
 
 def mix_by_store[T](

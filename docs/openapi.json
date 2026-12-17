@@ -3032,6 +3032,24 @@
         "title": "Facets",
         "type": "object"
       },
+      "FeaturedProduct": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "FeaturedProduct",
+        "type": "object"
+      },
       "ForYouPreviewIn": {
         "properties": {
           "email": {
@@ -5055,6 +5073,37 @@
         ],
         "title": "OrderStatus",
         "type": "string"
+      },
+      "OrderedStore": {
+        "properties": {
+          "featured": {
+            "items": {
+              "$ref": "#/components/schemas/FeaturedProduct"
+            },
+            "title": "Featured",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "featured"
+        ],
+        "title": "OrderedStore",
+        "type": "object"
       },
       "Page": {
         "properties": {
@@ -8985,19 +9034,40 @@
         "title": "StockStatus",
         "type": "string"
       },
-      "StoreOrderIn": {
+      "StoreOrderEntry": {
         "properties": {
-          "slugs": {
+          "products": {
             "items": {
               "type": "string"
             },
+            "maxItems": 30,
+            "title": "Products",
+            "type": "array"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "title": "StoreOrderEntry",
+        "type": "object"
+      },
+      "StoreOrderIn": {
+        "properties": {
+          "stores": {
+            "items": {
+              "$ref": "#/components/schemas/StoreOrderEntry"
+            },
             "maxItems": 100,
-            "title": "Slugs",
+            "title": "Stores",
             "type": "array"
           }
         },
         "required": [
-          "slugs"
+          "stores"
         ],
         "title": "StoreOrderIn",
         "type": "object"
@@ -9006,7 +9076,7 @@
         "properties": {
           "ordered": {
             "items": {
-              "$ref": "#/components/schemas/app__api__v1__admin__store_order__StoreRef"
+              "$ref": "#/components/schemas/OrderedStore"
             },
             "title": "Ordered",
             "type": "array"
@@ -10107,6 +10177,10 @@
       },
       "app__api__v1__admin__store_order__StoreRef": {
         "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -10117,6 +10191,7 @@
           }
         },
         "required": [
+          "id",
           "slug",
           "name"
         ],

@@ -39,9 +39,9 @@ async def test_admin_only(client: AsyncClient) -> None:
 async def test_store_order_roundtrip(client: AsyncClient, admin_headers: dict[str, str]) -> None:
     url = "/api/v1/admin/store-order"
     assert (
-        await client.put(url, headers=admin_headers, json={"slugs": ["no-such-store"]})
+        await client.put(url, headers=admin_headers, json={"stores": [{"slug": "no-such-store"}]})
     ).status_code == 400
-    r = await client.put(url, headers=admin_headers, json={"slugs": []})
+    r = await client.put(url, headers=admin_headers, json={"stores": []})
     assert r.status_code == 200 and r.json()["ordered"] == []
     assert (await client.get(url)).status_code == 401
 
