@@ -5,11 +5,12 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, select
+from sqlalchemy import func, literal, select
 
 from app.core.deps import SessionDep
 from app.core.exceptions import NotFoundError
 from app.modules.catalog.models import Product, ProductOffer, ProductStatus, ProductVariant
+from app.modules.storeorder.models import StoreOrder
 from app.modules.stores.models import Store, StoreStatus
 
 router = APIRouter(prefix="/stores", tags=["stores"])
@@ -58,16 +59,22 @@ async def list_stores(
 ) -> StorePage:
     count = _product_count()
     # A store with nothing to buy yet (just imported, or all offers inactive) stays off the storefront.
-    query = select(Store, count.label("product_count")).where(
-        Store.status == StoreStatus.ACTIVE,
-        count > 0,
+    # Admin's leading stores first (Ranking > Store order), the rest by catalog size.
+    lead = func.coalesce(StoreOrder.position, literal(1_000_000))
+    query = (
+        select(Store, count.label("product_count"))
+        .outerjoin(StoreOrder, StoreOrder.slug == Store.slug)
+        .where(
+            Store.status == StoreStatus.ACTIVE,
+            count > 0,
+        )
     )
     if q:
         query = query.where(Store.name.ilike(f"%{q.strip()}%"))
     if city:
         query = query.where(func.lower(Store.city) == city.strip().lower())
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
-    rows = await session.execute(query.order_by(count.desc(), Store.name).limit(limit).offset(offset))
+    rows = await session.execute(query.order_by(lead, count.desc(), Store.name).limit(limit).offset(offset))
     items = [StoreOut.model_validate(s).model_copy(update={"product_count": n}) for s, n in rows]
     return StorePage(items=items, total=total, limit=limit, offset=offset)
 
