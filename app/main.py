@@ -12,6 +12,7 @@ from app.core.db import SessionLocal, engine
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.request_context import RequestContextMiddleware
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.modules.audit.middleware import AuditMiddleware
 from app.modules.search.client import close_client as close_search_client
 
@@ -67,6 +68,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         docs_url=None if settings.is_production else "/docs",
         redoc_url=None,
+        openapi_url=None if settings.is_production else "/openapi.json",  # don't hand attackers a route map
     )
     # Innermost first: request id + JSON 500 sit inside CORS so error responses keep CORS headers.
     app.add_middleware(RequestContextMiddleware)
@@ -79,6 +81,7 @@ def create_app() -> FastAPI:
         expose_headers=["X-Request-ID", "Retry-After"],
     )
     app.add_middleware(AuditMiddleware)  # records every admin mutation
+    app.add_middleware(SecurityHeadersMiddleware, hsts=settings.is_production)
     register_exception_handlers(app)
     openapi.install(app)
     app.include_router(health_router)

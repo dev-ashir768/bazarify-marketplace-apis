@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, PostgresDsn, RedisDsn, SecretStr
+from pydantic import Field, PostgresDsn, RedisDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -140,6 +140,15 @@ class Settings(BaseSettings):
     # Only for local development against http:// test servers. Never enable in production.
     image_allow_http: bool = False
     image_allow_private_ips: bool = False
+
+    @model_validator(mode="after")
+    def _production_secrets(self) -> "Settings":
+        """A guessable signing key lets anyone forge admin tokens: refuse to start with one."""
+        if self.app_env == "production":
+            key = self.secret_key.get_secret_value()
+            if len(key) < 32 or key.lower().startswith(("change-me", "changeme", "secret")):
+                raise ValueError("SECRET_KEY must be a random value of at least 32 characters in production")
+        return self
 
     def api_url(self, path: str) -> str:
         """Absolute public URL for an API path ("/api/v1/...")."""
