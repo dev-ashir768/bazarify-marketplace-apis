@@ -23,7 +23,7 @@ from app.core.logging import get_logger
 log = get_logger(__name__)
 
 SCALE = 2
-MAX_SOURCE_PX = 400  # longest side we accept: cost grows with area (a 250 px photo takes ~10 s on CPU)
+MAX_SOURCE_PX = 300  # longest side we accept: time AND memory grow with area (250 px ~ 10 s and ~1.5 GB)
 THREADS = 2  # leave the rest of the CPU to the API and other workers
 
 _lock = threading.Lock()  # the OpenCV network is not thread-safe

@@ -22,6 +22,7 @@ services:
     restart: "no"
   api:
     <<: *app
+    mem_limit: 2g
     ports:
       - "${API_HOST_BIND:-127.0.0.1}:${API_HOST_PORT:-8003}:8000"
     volumes:
@@ -37,9 +38,13 @@ services:
   worker-sync:
     <<: *app
     command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "sync,default,search", "-c", "4", "-n", "sync@%h"]
+    mem_limit: 1500m
   worker-images:
     <<: *app
-    command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "images", "-c", "2", "-n", "images@%h", "--max-memory-per-child", "500000"]
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "images", "-c", "1", "-n", "images@%h", "--max-memory-per-child", "1500000"]
+    # The AI upscaler (images/enhance.py) peaks ~1.5 GB for one photo, so one at a time and a hard cap:
+    # a runaway worker is killed alone instead of taking Apache/MySQL down with the whole host.
+    mem_limit: 2500m
   beat:
     <<: *app
     # Schedule state goes to /tmp: /app is read-only for the non-root app user.
@@ -67,6 +72,7 @@ services:
       discovery.type: single-node
       DISABLE_SECURITY_PLUGIN: "true"
       OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+    mem_limit: 2g
     volumes: [osdata:/usr/share/opensearch/data]
     restart: unless-stopped
   backup:

@@ -224,3 +224,4 @@ def test_enhance_only_when_it_can_reach_the_floor() -> None:
     assert enhance.can_reach(150, 100, 300)  # exactly 300
     assert not enhance.can_reach(120, 100, 300)  # 240: still too small, don't bother
     assert not enhance.can_reach(500, 500, 300)  # too big a source (slow, and not low-res anyway)
+    assert not enhance.can_reach(350, 300, 300)  # over the memory-safe source size
