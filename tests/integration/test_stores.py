@@ -181,3 +181,28 @@ async def test_categories_count_and_hide_empty(sessionmaker: Any, client: AsyncC
         c["id"] for c in (await client.get(f"{API}/categories", params={"only_with_products": True})).json()
     }
     assert {str(parent), str(child)} <= shown and str(empty) not in shown
+
+
+async def test_inactive_vendor_leaves_storefront(
+    sessionmaker: Any, client: AsyncClient, admin_headers: dict[str, str]
+) -> None:
+    """Turning a vendor off hides its offers and stores; turning it on restores exactly those offers,
+    while a store the admin hid stays hidden."""
+    pid, cfg = await _setup(sessionmaker)
+    stores = await _stores(sessionmaker, cfg["id_prefix"])
+    s0, s1 = stores["0"], stores["1"]
+    before0, before1 = await _active_offers(sessionmaker, s0.id), await _active_offers(sessionmaker, s1.id)
+    assert before0 > 0 and before1 > 0
+    await client.patch(f"{API}/admin/stores/{s1.id}", headers=admin_headers, json={"hidden": True})
+
+    r = await client.patch(f"{API}/admin/providers/{pid}", headers=admin_headers, json={"is_active": False})
+    assert r.status_code == 200 and r.json()["is_active"] is False
+    assert await _active_offers(sessionmaker, s0.id) == 0
+    public = {i["name"] for i in (await client.get(f"{API}/stores", params={"limit": 100})).json()["items"]}
+    assert not any(n.endswith(cfg["id_prefix"]) for n in public)
+
+    await client.patch(f"{API}/admin/providers/{pid}", headers=admin_headers, json={"is_active": True})
+    assert await _active_offers(sessionmaker, s0.id) == before0
+    assert await _active_offers(sessionmaker, s1.id) == 0  # still hidden by the admin
+    await client.patch(f"{API}/admin/stores/{s1.id}", headers=admin_headers, json={"hidden": False})
+    assert await _active_offers(sessionmaker, s1.id) == before1

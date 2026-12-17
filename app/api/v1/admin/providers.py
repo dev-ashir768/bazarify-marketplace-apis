@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.core.deps import SessionDep, require_permission
 from app.core.exceptions import NotFoundError
+from app.core.website_cache import CATALOG, CATEGORIES, PRODUCT, STORES, notify_website_revalidate
 from app.modules.providers import tasks
 from app.modules.providers.adapters.registry import registered_adapters
 from app.modules.providers.models import SyncStatus, SyncTrigger
@@ -20,7 +21,9 @@ from app.modules.providers.schemas import (
     SyncRequest,
 )
 from app.modules.providers.service import ProviderService
+from app.modules.stores.service import apply_visibility
 from app.modules.users.models import User
+from app.workers.dispatch import enqueue_search_index
 
 router = APIRouter(prefix="/admin", tags=["admin: providers"])
 
@@ -59,7 +62,15 @@ async def get_provider(provider_id: uuid.UUID, _: CanRead, session: SessionDep) 
 async def update_provider(
     provider_id: uuid.UUID, data: ProviderUpdate, _: CanManage, session: SessionDep
 ) -> ProviderOut:
-    return await _svc(session).update(provider_id, data)
+    out = await _svc(session).update(provider_id, data)
+    if data.is_active is None:
+        return out
+    # An inactive vendor's products leave the storefront; re-activating brings them back.
+    touched = await apply_visibility(session, provider_ids=[provider_id])
+    await session.commit()
+    enqueue_search_index(touched)
+    notify_website_revalidate([STORES, CATALOG, PRODUCT, CATEGORIES])
+    return out
 
 
 @router.put("/providers/{provider_id}/credentials", status_code=status.HTTP_204_NO_CONTENT)

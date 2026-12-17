@@ -1,8 +1,8 @@
 """Store sync from providers, offer linking, and visibility.
 
-Offers of a non-active store are switched off with `store_blocked = true`, so reopening the store
-restores exactly those offers (offers that are off for other reasons - e.g. the vendor removed the
-product - stay off).
+Offers of a non-active store, or of an inactive vendor, are switched off with `store_blocked = true`,
+so reopening the store (or re-activating the vendor) restores exactly those offers (offers that are
+off for other reasons - e.g. the vendor removed the product - stay off).
 """
 
 import uuid
@@ -10,12 +10,13 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.text import slugify
 from app.modules.catalog.models import Product, ProductOffer, ProductStatus, ProductVariant
 from app.modules.catalog.repository import CatalogRepository
+from app.modules.providers.models import Provider
 from app.modules.providers.normalized import NormalizedStore
 from app.modules.stores.models import ProviderStoreMapping, Store, StoreStatus
 
@@ -121,25 +122,38 @@ async def link_offers(session: AsyncSession, provider_id: uuid.UUID) -> set[uuid
     return touched | await apply_visibility(session, stores)
 
 
-async def apply_visibility(session: AsyncSession, store_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
-    """Block offers of non-active stores, unblock offers of active ones. Returns touched products."""
-    ids = list(set(store_ids))
-    if not ids:
+async def apply_visibility(
+    session: AsyncSession,
+    store_ids: Iterable[uuid.UUID] = (),
+    provider_ids: Iterable[uuid.UUID] = (),
+) -> set[uuid.UUID]:
+    """Block offers whose store is hidden/closed or whose vendor is inactive; unblock the rest.
+
+    Scope is every offer of the given stores and vendors. Returns touched products."""
+    sids, pids = list(set(store_ids)), list(set(provider_ids))
+    if not sids and not pids:
         return set()
-    active = Store.status == StoreStatus.ACTIVE
-    inactive_ids = select(Store.id).where(Store.id.in_(ids), ~active)
-    active_ids = select(Store.id).where(Store.id.in_(ids), active)
+    in_scope = or_(ProductOffer.store_id.in_(sids), ProductOffer.provider_id.in_(pids))
+    store_off = exists(
+        select(Store.id).where(Store.id == ProductOffer.store_id, Store.status != StoreStatus.ACTIVE)
+    )
+    vendor_off = exists(
+        select(Provider.id).where(Provider.id == ProductOffer.provider_id, Provider.is_active.is_(False))
+    )
+    hidden = or_(store_off, vendor_off)
     blocked = await session.execute(
         update(ProductOffer)
-        .where(ProductOffer.store_id.in_(inactive_ids), ProductOffer.is_active.is_(True))
+        .where(in_scope, ProductOffer.is_active.is_(True), hidden)
         .values(is_active=False, store_blocked=True)
         .returning(ProductOffer.variant_id)
+        .execution_options(synchronize_session=False)
     )
     unblocked = await session.execute(
         update(ProductOffer)
-        .where(and_(ProductOffer.store_id.in_(active_ids), ProductOffer.store_blocked.is_(True)))
+        .where(in_scope, ProductOffer.store_blocked.is_(True), ~hidden)
         .values(is_active=True, store_blocked=False)
         .returning(ProductOffer.variant_id)
+        .execution_options(synchronize_session=False)
     )
     variants = [r[0] for r in blocked.all()] + [r[0] for r in unblocked.all()]
     touched = await _products_of_variants(session, variants)
