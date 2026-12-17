@@ -61,6 +61,16 @@ def _text_query(raw: str) -> dict[str, Any]:
     q = _clean_query(raw)
     should: list[dict[str, Any]] = [
         {
+            # exact words first: real "bottle" products must outrank typo matches like "battle"
+            "multi_match": {
+                "query": q,
+                "type": "best_fields",
+                "fields": ["title^4", "title.shingles^2", "store_names^3", "category.names^2"],
+                "operator": "and",
+                "boost": 8,
+            }
+        },
+        {
             "multi_match": {
                 "query": q,
                 "type": "best_fields",
@@ -75,7 +85,7 @@ def _text_query(raw: str) -> dict[str, Any]:
                 "fuzziness": "AUTO:5,8",
                 "prefix_length": 1,
                 "max_expansions": 50,
-                "boost": 3,
+                "boost": 1,
             }
         },
         {
