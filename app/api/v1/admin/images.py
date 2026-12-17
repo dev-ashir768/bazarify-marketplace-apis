@@ -10,7 +10,7 @@ from app.core.exceptions import AppError, NotFoundError
 from app.core.website_cache import CATALOG, PRODUCT, notify_website_revalidate
 from app.modules.catalog.models import Product
 from app.modules.images.cache import ImageCache
-from app.modules.images.models import ProcessingStatus, ProductImage, QualityStatus
+from app.modules.images.models import BROKEN_QUALITY, ProcessingStatus, ProductImage, QualityStatus
 from app.modules.images.schemas import (
     CacheCleanupIn,
     ImageAdminOut,
@@ -69,8 +69,11 @@ def _filtered(
     quality_status: QualityStatus | None,
     processing_status: ProcessingStatus | None,
     include_inactive: bool,
+    broken: bool = False,
 ) -> Any:
     """The image list's filters (shared by the list and bulk re-process)."""
+    if broken:
+        q = q.where(ProductImage.quality_status.in_(BROKEN_QUALITY))
     if product_id:
         q = q.where(ProductImage.product_id == product_id)
     if quality_status:
@@ -94,6 +97,7 @@ class BulkReprocessIn(BaseModel):
     quality_status: QualityStatus | None = None
     processing_status: ProcessingStatus | None = None
     include_inactive: bool = False
+    broken: bool = False  # invalid, inaccessible or failed: the dashboard's "Broken images"
 
     @model_validator(mode="after")
     def _one_target(self) -> "BulkReprocessIn":
@@ -110,7 +114,14 @@ async def reprocess_images(data: BulkReprocessIn, _: CanManage, session: Session
     if data.image_ids:
         q = q.where(ProductImage.id.in_(data.image_ids))
     else:
-        q = _filtered(q, data.product_id, data.quality_status, data.processing_status, data.include_inactive)
+        q = _filtered(
+            q,
+            data.product_id,
+            data.quality_status,
+            data.processing_status,
+            data.include_inactive,
+            data.broken,
+        )
         count = await session.scalar(
             select(func.count()).select_from(
                 _filtered(
@@ -119,6 +130,7 @@ async def reprocess_images(data: BulkReprocessIn, _: CanManage, session: Session
                     data.quality_status,
                     data.processing_status,
                     data.include_inactive,
+                    data.broken,
                 ).subquery()
             )
         )
@@ -146,10 +158,13 @@ async def list_images(
     quality_status: QualityStatus | None = None,
     processing_status: ProcessingStatus | None = None,
     include_inactive: bool = False,
+    broken: bool = False,
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Page[ImageAdminOut]:
-    q = _filtered(select(ProductImage), product_id, quality_status, processing_status, include_inactive)
+    q = _filtered(
+        select(ProductImage), product_id, quality_status, processing_status, include_inactive, broken
+    )
     total = await session.scalar(select(func.count()).select_from(q.subquery())) or 0
     rows = await session.scalars(
         q.order_by(ProductImage.product_id, ProductImage.sort_order).limit(limit).offset(offset)

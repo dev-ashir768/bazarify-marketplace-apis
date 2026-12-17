@@ -46,6 +46,10 @@ class QualityStatus(enum.StrEnum):
     PROCESSING_FAILED = "processing_failed"  # unexpected error on our side
 
 
+# Statuses that need an admin (the dashboard's "Broken images" count uses the same set).
+BROKEN_QUALITY = (QualityStatus.INVALID, QualityStatus.INACCESSIBLE, QualityStatus.PROCESSING_FAILED)
+
+
 class ProcessingStatus(enum.StrEnum):
     PENDING = "pending"
     PROCESSING = "processing"

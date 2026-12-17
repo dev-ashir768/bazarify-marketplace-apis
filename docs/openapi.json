@@ -2057,6 +2057,11 @@
             "title": "All Matching",
             "type": "boolean"
           },
+          "broken": {
+            "default": false,
+            "title": "Broken",
+            "type": "boolean"
+          },
           "image_ids": {
             "anyOf": [
               {
@@ -11754,6 +11759,16 @@
             "schema": {
               "default": false,
               "title": "Include Inactive",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "broken",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Broken",
               "type": "boolean"
             }
           },

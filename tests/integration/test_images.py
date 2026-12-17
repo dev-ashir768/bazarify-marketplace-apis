@@ -229,6 +229,13 @@ async def test_admin_image_endpoints(
 
     listed = (await client.get(f"{API}/admin/images", params={"product_id": str(pid)}, headers=h)).json()
     assert listed["total"] == 1 and listed["items"][0]["provider_image_url"].startswith("https://")
+    # "broken" = invalid, inaccessible or failed (the dashboard's count); an approved image is not
+    ok = {"product_id": str(pid), "broken": "true"}
+    assert (await client.get(f"{API}/admin/images", params=ok, headers=h)).json()["total"] == 0
+    async with sessionmaker() as s:
+        (await s.get(ProductImage, img.id)).quality_status = QualityStatus.INACCESSIBLE  # type: ignore[union-attr]
+        await s.commit()
+    assert (await client.get(f"{API}/admin/images", params=ok, headers=h)).json()["total"] == 1
 
     stats = (await client.get(f"{API}/admin/images/cache/stats", headers=h)).json()
     assert stats["entries"] >= 2 and stats["usage_bytes"] > 0
