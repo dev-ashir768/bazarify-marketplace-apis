@@ -14,7 +14,7 @@ def test_text_query_has_typo_tolerance_and_code_lookup() -> None:
     should = body["query"]["function_score"]["query"]["bool"]["must"][0]["bool"]["should"]
     assert should[0] == {"term": {"codes": {"value": "gad00012", "boost": 20}}}
     fuzzy = should[1]["multi_match"]
-    assert fuzzy["fuzziness"] == "AUTO" and fuzzy["prefix_length"] == 1
+    assert fuzzy["fuzziness"] == "AUTO:5,8" and fuzzy["prefix_length"] == 1
     assert "suggest" in body
 
 
@@ -63,3 +63,10 @@ def test_deep_pagination_rejected() -> None:
 def test_suggest_uses_search_as_you_type() -> None:
     body = build_suggest("gadg")
     assert body["query"]["bool"]["should"][0]["multi_match"]["type"] == "bool_prefix"
+
+
+def test_filler_words_are_dropped_from_text_query() -> None:
+    body = build_search(SearchParams(q="bottle for kids"))
+    should = body["query"]["function_score"]["query"]["bool"]["must"][0]["bool"]["should"]
+    assert should[1]["multi_match"]["query"] == "bottle kids"
+    assert "description" not in should[1]["multi_match"]["fields"]

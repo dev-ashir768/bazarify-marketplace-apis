@@ -45,7 +45,20 @@ class SearchParams:
     diversify: Diversify | None = None
 
 
-def _text_query(q: str) -> dict[str, Any]:
+_STOPWORDS = frozenset(
+    "a an and the for of in on at to with by from or is are my your".split()
+)  # fmt: skip
+
+
+def _clean_query(q: str) -> str:
+    """Drop filler words ("bottle for kids" -> "bottle kids") so they can't fuzzy-match unrelated products."""
+    words = q.split()
+    kept = [w for w in words if w.lower().strip(".,!?'\"") not in _STOPWORDS]
+    return " ".join(kept) if kept else q
+
+
+def _text_query(raw: str) -> dict[str, Any]:
+    q = _clean_query(raw)
     should: list[dict[str, Any]] = [
         {
             "multi_match": {
@@ -56,10 +69,10 @@ def _text_query(q: str) -> dict[str, Any]:
                     "title.shingles^2",
                     "store_names^3",
                     "category.names^2",
-                    "description^0.5",
                 ],
                 "operator": "and",
-                "fuzziness": "AUTO",
+                # short words must match exactly: "kids" must not become "kits"/"kid"
+                "fuzziness": "AUTO:5,8",
                 "prefix_length": 1,
                 "max_expansions": 50,
                 "boost": 3,
@@ -74,7 +87,9 @@ def _text_query(q: str) -> dict[str, Any]:
             }
         },
     ]
-    if code := normalize_code(q):
+    # description is exact-match only; fuzzy matching long free text returns unrelated products
+    should.append({"match": {"description": {"query": q, "operator": "and", "boost": 0.5}}})
+    if code := normalize_code(raw):
         should.insert(0, {"term": {"codes": {"value": code.lower(), "boost": 20}}})
     return {"bool": {"should": should, "minimum_should_match": 1}}
 
