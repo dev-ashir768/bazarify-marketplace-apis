@@ -44,6 +44,10 @@ class SearchParams:
     with_facets: bool = True
     # Home Product Wise: round-robin root categories (ignored when category/q/store set).
     diversify: Diversify | None = None
+    # Live promotions: (filter, weight) pairs that lift matching products on relevance sorts.
+    boosts: list[tuple[dict[str, Any], float]] = field(default_factory=list)
+    # Restrict to one promotion's products (home page shelf).
+    only: dict[str, Any] | None = None
 
 
 _STOPWORDS = frozenset(
@@ -122,6 +126,8 @@ def _attr_filters(p: SearchParams, skip: str | None = None) -> list[dict[str, An
 
 def _base_filters(p: SearchParams) -> list[dict[str, Any]]:
     f: list[dict[str, Any]] = []
+    if p.only:
+        f.append(p.only)
     if p.category:
         f.append({"term": {"category.ancestors": p.category.strip("/")}})
     # A product's price range [min_price, max_price] must overlap the requested range.
@@ -221,6 +227,7 @@ def build_search(p: SearchParams) -> dict[str, Any]:
                 "functions": [
                     {"weight": 1},
                     {"filter": {"term": {"in_stock": True}}, "weight": 1.5},
+                    *({"filter": f, "weight": w} for f, w in (p.boosts if p.sort == "relevance" else [])),
                     {
                         "field_value_factor": {
                             "field": "rank_score",

@@ -12,6 +12,7 @@ from app.core.logging import get_logger
 from app.modules.catalog.models import Category
 from app.modules.catalog.repository import CatalogRepository, ProductSort
 from app.modules.catalog.service import CatalogService
+from app.modules.promotions.service import active_boosts
 from app.modules.search.client import products_alias
 from app.modules.search.diversify import interleave_round_robin
 from app.modules.search.phrases import suggest_phrases
@@ -46,6 +47,8 @@ class SearchService:
         self.client = client
 
     async def search(self, p: SearchParams) -> SearchResponse:
+        if p.sort == "relevance" and not p.boosts:
+            p = replace(p, boosts=[(b.filter, b.weight) for b in await active_boosts(self.s)])
         if p.diversify == "category" and _can_diversify(p):
             return await self._diversified_by_category(p)
         return await self._search_once(p)

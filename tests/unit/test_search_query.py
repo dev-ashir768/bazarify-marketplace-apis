@@ -99,3 +99,11 @@ def test_phrase_suggestions_come_from_titles() -> None:
     assert "prayer mats" in out
     assert not any("toy" in p for p in out)
     assert suggest_phrases("", titles) == []
+
+
+def test_promotion_boost_only_applies_to_relevance_sort() -> None:
+    boost = ({"terms": {"stores": ["noor"]}}, 5.0)
+    funcs = build_search(SearchParams(q="cap", boosts=[boost]))["query"]["function_score"]["functions"]
+    assert {"filter": boost[0], "weight": 5.0} in funcs
+    cheap = build_search(SearchParams(q="cap", boosts=[boost], sort="price_asc"))
+    assert {"filter": boost[0], "weight": 5.0} not in cheap["query"]["function_score"]["functions"]

@@ -21,6 +21,7 @@ STORES = "stores"
 CATALOG = "catalog"
 CATEGORIES = "categories"
 BANNERS = "banners"
+PROMOTIONS = "promotions"
 PRODUCT = "product"
 REVIEWS = "reviews"
 

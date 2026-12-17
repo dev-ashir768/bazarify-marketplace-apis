@@ -10,6 +10,7 @@ from app.modules.menus import models as menus_models  # noqa: F401
 from app.modules.notifications import models as notifications_models  # noqa: F401
 from app.modules.orders import models as orders_models  # noqa: F401
 from app.modules.pricing import models as pricing_models  # noqa: F401
+from app.modules.promotions import models as promotions_models  # noqa: F401
 from app.modules.providers import models as providers_models  # noqa: F401
 from app.modules.ranking import models as ranking_models  # noqa: F401
 from app.modules.recommendations import models as recommendations_models  # noqa: F401

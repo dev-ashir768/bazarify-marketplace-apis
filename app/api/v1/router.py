@@ -9,6 +9,7 @@ from app.api.v1.admin import customers as admin_customers
 from app.api.v1.admin import images as admin_images
 from app.api.v1.admin import menus as admin_menus
 from app.api.v1.admin import orders as admin_orders
+from app.api.v1.admin import promotions as admin_promotions
 from app.api.v1.admin import providers as admin_providers
 from app.api.v1.admin import ranking as admin_ranking
 from app.api.v1.admin import reviews as admin_reviews
@@ -22,6 +23,7 @@ from app.api.v1.public import (
     media,
     orders,
     products,
+    promotions,
     recommendations,
     reviews,
     search,
@@ -42,6 +44,7 @@ api_router.include_router(recommendations.router)
 api_router.include_router(orders.router)
 api_router.include_router(stores.router)
 api_router.include_router(banners.router)
+api_router.include_router(promotions.router)
 api_router.include_router(admin_providers.router)
 api_router.include_router(admin_catalog.router)
 api_router.include_router(admin_images.router)
@@ -59,3 +62,4 @@ api_router.include_router(admin_orders.router)
 api_router.include_router(admin_customers.router)
 api_router.include_router(admin_stores.router)
 api_router.include_router(admin_banners.router)
+api_router.include_router(admin_promotions.router)
