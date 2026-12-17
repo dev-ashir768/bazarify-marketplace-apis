@@ -27,6 +27,8 @@ from app.modules.search.schemas import (
     SuggestProduct,
     SuggestResponse,
 )
+from app.modules.storeorder.mix import mix_by_store
+from app.modules.storeorder.service import store_order
 
 log = get_logger(__name__)
 UNAVAILABLE = (OSConnectionError, TransportError, NotFoundError, TimeoutError)
@@ -108,6 +110,24 @@ class SearchService:
         )
 
     async def _search_once(self, p: SearchParams) -> SearchResponse:
+        if _mixable(p) and (order := await store_order(self.s)):
+            return await self._mixed(p, order)
+        return await self._plain(p)
+
+    async def _mixed(self, p: SearchParams, order: list[str]) -> SearchResponse:
+        """Browse lists: the admin's stores lead, a few products each per round (see storeorder.mix)."""
+        if p.offset >= MIX_WINDOW:
+            return await self._plain(p)
+        wide = await self._plain(replace(p, offset=0, limit=MIX_WINDOW), keep_stores=True)
+        entries = [(i, i.stores) for i in wide.items]
+        mixed = mix_by_store(entries, order)
+        for item in wide.items:
+            item.stores = []  # internal: not part of the public response
+        return wide.model_copy(
+            update={"items": mixed[p.offset : p.offset + p.limit], "limit": p.limit, "offset": p.offset}
+        )
+
+    async def _plain(self, p: SearchParams, keep_stores: bool = False) -> SearchResponse:
         body = build_search(p)
         try:
             resp = await self.client.search(index=products_alias(), body=body)
@@ -116,6 +136,9 @@ class SearchService:
             return await self._db_fallback(p)
         hits = resp["hits"]
         items = [SearchItem.model_validate(h["_source"]) for h in hits["hits"]]
+        if not keep_stores:
+            for item in items:
+                item.stores = []
         facets = await self._facets(resp.get("aggregations"), p) if p.with_facets else None
         suggestion = None
         if p.q and hits["total"]["value"] < 3:  # few/no results: offer a spelling correction
@@ -233,6 +256,14 @@ class SearchService:
             for i in page.items
         ]
         return SearchResponse(items=items, total=page.total, limit=p.limit, offset=p.offset, degraded=True)
+
+
+MIX_WINDOW = 600
+
+
+def _mixable(p: SearchParams) -> bool:
+    """Plain browsing (no text query, no single-store view) sorted by relevance/popularity."""
+    return not p.q and not p.store and not p.only and p.sort in ("relevance", "popularity")
 
 
 def _can_diversify(p: SearchParams) -> bool:

@@ -34,3 +34,18 @@ async def test_crud_and_validation(client: AsyncClient, admin_headers: dict[str,
 async def test_admin_only(client: AsyncClient) -> None:
     assert (await client.get(ADMIN)).status_code == 401
     assert (await client.get("/api/v1/promotions/home")).status_code in (200, 503)  # public
+
+
+async def test_store_order_roundtrip(client: AsyncClient, admin_headers: dict[str, str]) -> None:
+    url = "/api/v1/admin/store-order"
+    assert (
+        await client.put(url, headers=admin_headers, json={"slugs": ["no-such-store"]})
+    ).status_code == 400
+    r = await client.put(url, headers=admin_headers, json={"slugs": []})
+    assert r.status_code == 200 and r.json()["ordered"] == []
+    assert (await client.get(url)).status_code == 401
+
+
+async def test_preview(client: AsyncClient, admin_headers: dict[str, str]) -> None:
+    r = await client.post(f"{ADMIN}/preview", headers=admin_headers, json={"name": "x", "keywords": ["cap"]})
+    assert r.status_code == 200 and {"count", "sample"} <= r.json().keys()

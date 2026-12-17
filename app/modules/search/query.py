@@ -24,7 +24,7 @@ PHRASE_POOL = 40
 SOURCE_FIELDS = [
     "id", "slug", "title", "category.id", "category.name", "category.slug", "category.path",
     "min_price", "max_price", "currency", "in_stock", "offer_count", "rating", "rating_avg", "review_count",
-    "image_url", "image_id",
+    "image_url", "image_id", "stores",
 ]  # fmt: skip
 
 

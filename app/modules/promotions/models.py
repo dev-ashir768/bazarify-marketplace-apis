@@ -38,9 +38,11 @@ class Promotion(TimestampMixin, Base):
     # A product is boosted if it is sold by one of `stores` or sits in one of `categories`
     # (paths, subcategories included). `keywords` narrows that to titles containing any of
     # them ("noor-e-ilaham" + "cap", "prayer mat"); with no stores/categories, keywords alone match.
+    # `products` are boosted regardless of the other targets.
     stores: Mapped[list[str]] = mapped_column(JSONB, default=list)
     categories: Mapped[list[str]] = mapped_column(JSONB, default=list)
     keywords: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    products: Mapped[list[str]] = mapped_column(JSONB, default=list)  # hand-picked product ids
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

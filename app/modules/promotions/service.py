@@ -46,7 +46,15 @@ def promotion_filter(p: Promotion) -> dict[str, Any]:
                 }
             }
         )
-    return {"bool": {"filter": must}}
+    rule: dict[str, Any] = {"bool": {"filter": must}}
+    picked = list(p.products or [])
+    if not picked:
+        return rule
+    # hand-picked products always count, whatever the store/keyword rule says
+    alternatives: list[dict[str, Any]] = [{"terms": {"id": picked}}]
+    if must:
+        alternatives.append(rule)
+    return {"bool": {"should": alternatives, "minimum_should_match": 1}}
 
 
 _CACHE_TTL_S = 30.0

@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class CategoryRef(BaseModel):
@@ -25,6 +25,7 @@ class SearchItem(BaseModel):
     review_count: int = 0
     image_url: str | None = None
     image_id: str | None = None
+    stores: list[str] = Field(default_factory=list, exclude=True)  # internal: for store mixing
 
 
 class FacetValue(BaseModel):

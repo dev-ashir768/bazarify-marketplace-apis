@@ -20,6 +20,7 @@ class PromotionFields(BaseModel):
     stores: list[str] = Field(default_factory=list, max_length=50)  # store slugs
     categories: list[str] = Field(default_factory=list, max_length=50)  # category paths
     keywords: list[str] = Field(default_factory=list, max_length=30)
+    products: list[str] = Field(default_factory=list, max_length=200)  # product ids
     is_active: bool = True
     starts_at: datetime | None = None
     ends_at: datetime | None = None
@@ -27,15 +28,15 @@ class PromotionFields(BaseModel):
     home_title: str | None = Field(default=None, max_length=80)
     home_limit: int = Field(default=10, ge=4, le=20)
 
-    @field_validator("stores", "categories", "keywords")
+    @field_validator("stores", "categories", "keywords", "products")
     @classmethod
     def _strip(cls, v: list[str]) -> list[str]:
         return _clean(v)
 
     @model_validator(mode="after")
     def _check(self) -> "PromotionFields":
-        if not (self.stores or self.categories or self.keywords):
-            raise ValueError("Choose at least one store, category or keyword to promote")
+        if not (self.stores or self.categories or self.keywords or self.products):
+            raise ValueError("Choose at least one store, category, keyword or product to promote")
         if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
             raise ValueError("The end date must be after the start date")
         return self
@@ -47,6 +48,7 @@ class PromotionUpdate(BaseModel):
     stores: list[str] | None = None
     categories: list[str] | None = None
     keywords: list[str] | None = None
+    products: list[str] | None = None
     is_active: bool | None = None
     starts_at: datetime | None = None
     ends_at: datetime | None = None
@@ -62,6 +64,8 @@ class PromotionOut(PromotionFields):
     stores: list[str]
     categories: list[str]
     keywords: list[str]
+    products: list[str]
+    product_names: dict[str, str] = Field(default_factory=dict)  # id -> title, for the portal chips
     state: PromotionState
     created_at: datetime
 
@@ -70,3 +74,8 @@ class PromotionShelf(BaseModel):
     id: str
     title: str
     items: list[SearchItem]
+
+
+class PromotionPreview(BaseModel):
+    count: int  # products this promotion would lift right now
+    sample: list[str]  # a few of their titles

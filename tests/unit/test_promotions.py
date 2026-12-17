@@ -44,3 +44,11 @@ def test_state() -> None:
     assert state_of(_promo(is_active=False), now) == "off"
     assert state_of(_promo(starts_at=now + timedelta(days=1)), now) == "scheduled"
     assert state_of(_promo(ends_at=now - timedelta(days=1)), now) == "ended"
+
+
+def test_hand_picked_products_count_alongside_the_rule() -> None:
+    only = promotion_filter(_promo(products=["p1"]))
+    assert only == {"bool": {"should": [{"terms": {"id": ["p1"]}}], "minimum_should_match": 1}}
+    both = promotion_filter(_promo(products=["p1"], keywords=["cap"]))
+    assert len(both["bool"]["should"]) == 2
+    PromotionFields(name="x", products=["p1"])  # a product alone is a valid target

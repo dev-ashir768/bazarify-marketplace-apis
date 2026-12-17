@@ -16,6 +16,7 @@ from app.modules.ranking import models as ranking_models  # noqa: F401
 from app.modules.recommendations import models as recommendations_models  # noqa: F401
 from app.modules.reviews import models as reviews_models  # noqa: F401
 from app.modules.sources import models as sources_models  # noqa: F401
+from app.modules.storeorder import models as storeorder_models  # noqa: F401
 from app.modules.stores import models as stores_models  # noqa: F401
 from app.modules.system import models as system_models  # noqa: F401
 from app.modules.tracking import models as tracking_models  # noqa: F401

@@ -15,6 +15,7 @@ from app.api.v1.admin import ranking as admin_ranking
 from app.api.v1.admin import reviews as admin_reviews
 from app.api.v1.admin import search as admin_search
 from app.api.v1.admin import sources as admin_sources
+from app.api.v1.admin import store_order as admin_store_order
 from app.api.v1.admin import stores as admin_stores
 from app.api.v1.admin import system as admin_system
 from app.api.v1.public import (
@@ -63,3 +64,4 @@ api_router.include_router(admin_customers.router)
 api_router.include_router(admin_stores.router)
 api_router.include_router(admin_banners.router)
 api_router.include_router(admin_promotions.router)
+api_router.include_router(admin_store_order.router)

@@ -4847,7 +4847,7 @@
           "store": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/StoreRef"
+                "$ref": "#/components/schemas/app__modules__catalog__schemas__StoreRef"
               },
               {
                 "type": "null"
@@ -6385,6 +6385,14 @@
             "title": "Name",
             "type": "string"
           },
+          "products": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Products",
+            "type": "array"
+          },
           "show_on_home": {
             "default": false,
             "title": "Show On Home",
@@ -6489,6 +6497,20 @@
             "title": "Name",
             "type": "string"
           },
+          "product_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Product Names",
+            "type": "object"
+          },
+          "products": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Products",
+            "type": "array"
+          },
           "show_on_home": {
             "default": false,
             "title": "Show On Home",
@@ -6533,11 +6555,33 @@
           "stores",
           "categories",
           "keywords",
+          "products",
           "id",
           "state",
           "created_at"
         ],
         "title": "PromotionOut",
+        "type": "object"
+      },
+      "PromotionPreview": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "sample": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sample",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "sample"
+        ],
+        "title": "PromotionPreview",
         "type": "object"
       },
       "PromotionShelf": {
@@ -6665,6 +6709,20 @@
               }
             ],
             "title": "Name"
+          },
+          "products": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Products"
           },
           "show_on_home": {
             "anyOf": [
@@ -8927,6 +8985,47 @@
         "title": "StockStatus",
         "type": "string"
       },
+      "StoreOrderIn": {
+        "properties": {
+          "slugs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Slugs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "slugs"
+        ],
+        "title": "StoreOrderIn",
+        "type": "object"
+      },
+      "StoreOrderOut": {
+        "properties": {
+          "ordered": {
+            "items": {
+              "$ref": "#/components/schemas/app__api__v1__admin__store_order__StoreRef"
+            },
+            "title": "Ordered",
+            "type": "array"
+          },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/app__api__v1__admin__store_order__StoreRef"
+            },
+            "title": "Others",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ordered",
+          "others"
+        ],
+        "title": "StoreOrderOut",
+        "type": "object"
+      },
       "StorePage": {
         "properties": {
           "items": {
@@ -8956,42 +9055,6 @@
           "offset"
         ],
         "title": "StorePage",
-        "type": "object"
-      },
-      "StoreRef": {
-        "properties": {
-          "city": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "City"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "slug": {
-            "title": "Slug",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "slug",
-          "name",
-          "city"
-        ],
-        "title": "StoreRef",
         "type": "object"
       },
       "StoreStatus": {
@@ -10042,6 +10105,24 @@
         "title": "StoreOut",
         "type": "object"
       },
+      "app__api__v1__admin__store_order__StoreRef": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ],
+        "title": "StoreRef",
+        "type": "object"
+      },
       "app__api__v1__public__stores__StoreOut": {
         "properties": {
           "city": {
@@ -10105,6 +10186,42 @@
           "logo_url"
         ],
         "title": "StoreOut",
+        "type": "object"
+      },
+      "app__modules__catalog__schemas__StoreRef": {
+        "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "city"
+        ],
+        "title": "StoreRef",
         "type": "object"
       }
     },
@@ -14341,6 +14458,63 @@
         ]
       }
     },
+    "/api/v1/admin/promotions/preview": {
+      "post": {
+        "description": "How many products (and which) this setup would lift, before saving it.",
+        "operationId": "preview_promotion_api_v1_admin_promotions_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Promotion",
+        "tags": [
+          "admin: promotions"
+        ]
+      }
+    },
     "/api/v1/admin/promotions/{promo_id}": {
       "delete": {
         "operationId": "delete_promotion_api_v1_admin_promotions__promo_id__delete",
@@ -16960,6 +17134,96 @@
         "summary": "Sync Vendor",
         "tags": [
           "admin: vendor sources"
+        ]
+      }
+    },
+    "/api/v1/admin/store-order": {
+      "get": {
+        "operationId": "get_store_order_api_v1_admin_store_order_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Store Order",
+        "tags": [
+          "admin: store order"
+        ]
+      },
+      "put": {
+        "operationId": "put_store_order_api_v1_admin_store_order_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreOrderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Store Order",
+        "tags": [
+          "admin: store order"
         ]
       }
     },
