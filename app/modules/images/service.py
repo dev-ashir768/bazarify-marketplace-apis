@@ -176,6 +176,7 @@ class ImagePipeline:
         floor = self.settings.min_dimension_px
         if (
             info.quality_status != QualityStatus.LOW_RESOLUTION
+            or not self.settings.enhance_enabled
             or not enhance.available()
             or not enhance.can_reach(info.width, info.height, floor)
         ):

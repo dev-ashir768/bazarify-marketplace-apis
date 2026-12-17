@@ -24,6 +24,7 @@ DEFAULT_PROFILES: dict[str, int] = {
 class ImageSettings(BaseModel):
     webp_quality: int = Field(ge=1, le=100)
     avif_enabled: bool = True
+    enhance_enabled: bool = True  # AI 2x upscaling of low-resolution photos (images/enhance.py)
     avif_quality: int = Field(default=55, ge=1, le=100)  # AVIF's scale: ~55 looks like WebP 85
     cache_ttl_days: int = Field(ge=1, le=365)
     cache_max_gb: float = Field(gt=0, le=1000)
@@ -58,6 +59,7 @@ class ImageSettings(BaseModel):
 class ImageSettingsUpdate(BaseModel):
     webp_quality: int | None = Field(default=None, ge=1, le=100)
     avif_enabled: bool | None = None
+    enhance_enabled: bool | None = None
     avif_quality: int | None = Field(default=None, ge=1, le=100)
     cache_ttl_days: int | None = Field(default=None, ge=1, le=365)
     cache_max_gb: float | None = Field(default=None, gt=0, le=1000)

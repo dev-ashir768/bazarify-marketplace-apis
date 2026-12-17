@@ -3671,6 +3671,11 @@
             "title": "Eager Variants",
             "type": "array"
           },
+          "enhance_enabled": {
+            "default": true,
+            "title": "Enhance Enabled",
+            "type": "boolean"
+          },
           "max_dimension_px": {
             "maximum": 20000.0,
             "minimum": 100.0,
@@ -3792,6 +3797,17 @@
               }
             ],
             "title": "Eager Variants"
+          },
+          "enhance_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enhance Enabled"
           },
           "max_dimension_px": {
             "anyOf": [
