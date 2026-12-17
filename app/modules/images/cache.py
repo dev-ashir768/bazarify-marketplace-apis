@@ -8,13 +8,18 @@ Cache key = sha256(source content hash, variant, box size, quality, format, vers
 
 Eviction: entries past `expires_at` (sliding TTL, refreshed on access) are removed first,
 then least-recently-used entries until usage is under 90% of the limit.
+
+Shelf copies (the eager variants of images on live products) never expire by age: on a quiet
+store most images go unviewed for a week, and an expired copy means the next shopper gets the
+vendor's full-size original. They can still go under size pressure, after everything else.
 """
 
 import hashlib
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,12 +62,15 @@ class ImageCache:
         self.settings = settings
 
     async def lookup(self, content_hash: str, variant: str, fmt: str = "webp") -> ImageCacheEntry | None:
-        """Valid entry whose file exists; refreshes LRU/TTL timestamps (throttled)."""
+        """Entry whose file exists; refreshes LRU/TTL timestamps (throttled).
+
+        Past its expiry but still on disk counts as a hit: cleanup decides what goes (shelf copies
+        stay), and serving a file we still have beats redirecting to the vendor's original."""
         entry = await self.s.get(ImageCacheEntry, cache_key(content_hash, variant, self.settings, fmt))
         if entry is None:
             return None
         now = await self._now()
-        if entry.expires_at <= now or not await self.storage.exists(entry.key):
+        if not await self.storage.exists(entry.key):
             return None
         if now - entry.last_accessed_at > TOUCH_INTERVAL:
             entry.last_accessed_at = now
@@ -126,10 +134,11 @@ class ImageCache:
             return result
 
         now = await self._now()
+        shelf = self._shelf_entry()
         expired = (
             await self.s.execute(
                 select(ImageCacheEntry.key, ImageCacheEntry.size_bytes).where(
-                    ImageCacheEntry.expires_at <= now
+                    ImageCacheEntry.expires_at <= now, ~shelf
                 )
             )
         ).all()
@@ -142,7 +151,8 @@ class ImageCache:
             target = int(limit * EVICT_TARGET_RATIO)
             stream = await self.s.stream(
                 select(ImageCacheEntry.key, ImageCacheEntry.size_bytes).order_by(
-                    ImageCacheEntry.last_accessed_at
+                    shelf.asc(),
+                    ImageCacheEntry.last_accessed_at,  # shelf copies go last
                 )
             )
             victims: list[str] = []
@@ -157,6 +167,32 @@ class ImageCache:
             result.lru_removed = len(victims)
         log.info("image_cache_cleanup", **asdict(result))
         return result
+
+    def _shelf_entry(self) -> Any:
+        """SQL condition: this entry is an eager variant of an active image on a live product."""
+        from app.modules.catalog.models import Product, ProductStatus
+        from app.modules.images.models import ProductImage
+
+        live_hashes = (
+            select(ProductImage.content_hash)
+            .join(Product, Product.id == ProductImage.product_id)
+            .where(
+                ProductImage.is_active.is_(True),
+                ProductImage.content_hash.is_not(None),
+                Product.status == ProductStatus.ACTIVE,
+            )
+        )
+        return and_(
+            ImageCacheEntry.variant.in_(self.settings.eager_variants),
+            ImageCacheEntry.content_hash.in_(live_hashes),
+        )
+
+    async def missing_shelf_keys(self, keys: list[str]) -> set[str]:
+        """Which of these cache keys have no entry yet."""
+        if not keys:
+            return set()
+        have = set(await self.s.scalars(select(ImageCacheEntry.key).where(ImageCacheEntry.key.in_(keys))))
+        return set(keys) - have
 
     async def stats(self) -> dict[str, int | float]:
         row = (

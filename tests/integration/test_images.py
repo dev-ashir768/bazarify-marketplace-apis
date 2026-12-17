@@ -9,8 +9,9 @@ from typing import Any
 import httpx
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
+from app.modules.catalog.models import Product, ProductStatus
 from app.modules.images import fetcher
 from app.modules.images.cache import ImageCache
 from app.modules.images.models import ImageCacheEntry, ProcessingStatus, ProductImage, QualityStatus
@@ -161,13 +162,21 @@ async def test_media_delivery_hit_miss_and_etag(
     )
     assert not_modified.status_code == 304
 
-    # zoom > source: falls back to largest supported (large) -> not cached yet -> provider redirect + job.
-    miss = await client.get(f"{API}/media/{img.id}/zoom", follow_redirects=False)
-    assert miss.status_code == 302 and miss.headers["location"].startswith("https://picsum.photos/")
+    # zoom > source: falls back to largest supported (large) -> not cached yet -> the closest ready
+    # copy (medium) for a few minutes, never the vendor's full-size original; large is queued.
+    near = await client.get(f"{API}/media/{img.id}/zoom", follow_redirects=False)
+    assert near.status_code == 200 and near.headers["content-type"] == "image/webp"
+    assert near.headers["cache-control"] == "public, max-age=300"
     assert any(
         n.endswith("process_image") and kw == {"variants": ["large"], "formats": ["webp"]}
         for n, _, kw in env["sent"]
     )
+    # Nothing ready at all -> provider original while the copies are built.
+    async with sessionmaker() as s:
+        await s.execute(delete(ImageCacheEntry).where(ImageCacheEntry.content_hash == img.content_hash))
+        await s.commit()
+    miss = await client.get(f"{API}/media/{img.id}/zoom", follow_redirects=False)
+    assert miss.status_code == 302 and miss.headers["location"].startswith("https://picsum.photos/")
 
     meta = (await client.get(f"{API}/media/{img.id}/metadata")).json()
     assert meta["width"] == 800 and "zoom" not in meta["variants"]
@@ -187,14 +196,30 @@ async def test_cache_ttl_and_lru_cleanup(sessionmaker: Any, env: dict[str, Any])
     img2 = await _process(sessionmaker, env, pid2)
 
     async with sessionmaker() as s:
-        # img1 expired -> removed by TTL.
+        # A live product's shelf copies (small/medium) outlive their TTL: never fall back to originals.
+        await s.execute(
+            update(ImageCacheEntry)
+            .where(ImageCacheEntry.content_hash == img2.content_hash)
+            .values(expires_at=func.now() - timedelta(seconds=1))
+        )
+        await s.commit()
+        settings = await load_image_settings(s)
+        await ImageCache(s, env["storage"], settings).cleanup()
+        await s.commit()
+        assert (
+            await s.scalar(select(func.count()).where(ImageCacheEntry.content_hash == img2.content_hash)) == 2
+        )
+        cache = ImageCache(s, env["storage"], settings)
+        assert await cache.lookup(img2.content_hash, "small") is not None  # expired but on disk: a hit
+
+        # img1's product is hidden -> its expired copies are removed by TTL.
+        await s.execute(update(Product).where(Product.id == pid1).values(status=ProductStatus.HIDDEN))
         await s.execute(
             update(ImageCacheEntry)
             .where(ImageCacheEntry.content_hash == img1.content_hash)
             .values(expires_at=func.now() - timedelta(seconds=1))
         )
         await s.commit()
-        settings = await load_image_settings(s)
         result = await ImageCache(s, env["storage"], settings).cleanup()
         await s.commit()
         assert result.expired_removed >= 2
@@ -344,3 +369,23 @@ async def test_avif_negotiated_on_demand(sessionmaker: Any, env: dict[str, Any],
         await s.commit()
     off = await client.get(f"{API}/media/{img.id}/medium", headers={"Accept": AVIF_ACCEPT})
     assert off.headers["content-type"] == "image/webp"
+
+
+async def test_warm_shelf_finds_missing_copies(
+    sessionmaker: Any, env: dict[str, Any], monkeypatch: Any
+) -> None:
+    """The hourly warm-up queues live images whose small/medium copies are gone, and only those."""
+    from app.modules.images import tasks
+
+    monkeypatch.setattr(tasks, "get_storage", lambda: env["storage"])
+    pid = await _product_with_images(sessionmaker, 700_020)
+    img = await _process(sessionmaker, env, pid, formats=["webp", "avif"])
+    async with sessionmaker() as s:
+        assert str(img.id) not in await tasks.find_cold_shelf_images(s, 100_000)
+        await s.execute(delete(ImageCacheEntry).where(ImageCacheEntry.content_hash == img.content_hash))
+        await s.commit()
+        assert str(img.id) in await tasks.find_cold_shelf_images(s, 100_000)
+        # Hidden product: nobody sees it, nothing to warm.
+        await s.execute(update(Product).where(Product.id == pid).values(status=ProductStatus.HIDDEN))
+        await s.commit()
+        assert str(img.id) not in await tasks.find_cold_shelf_images(s, 100_000)

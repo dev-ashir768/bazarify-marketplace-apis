@@ -4,14 +4,15 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
+from datetime import timedelta
 from typing import Any
 
 import redis
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
 from app.core.config import get_settings
 from app.core.db import worker_sessionmaker
-from app.modules.images.cache import ImageCache
+from app.modules.images.cache import ImageCache, cache_key
 from app.modules.images.models import ProductImage
 from app.modules.images.service import ImagePipeline, sync_product_images
 from app.modules.images.settings import load_image_settings
@@ -119,3 +120,78 @@ def revalidate_images(limit: int = 500) -> int:
     for iid in ids:
         process_image.delay(str(iid), revalidate=True)
     return len(ids)
+
+
+@celery_app.task(name=PREFIX + "warm_shelf_images")  # type: ignore[untyped-decorator]
+def warm_shelf_images(limit: int = 500) -> int:
+    """Make sure every image a shopper can see has its small/medium copies ready, so the
+    storefront never falls back to the vendor's full-size original. Primary images first;
+    queues at most `limit` per run (the hourly schedule catches up on the rest)."""
+
+    async def _go(s: Any) -> list[str]:
+        return await find_cold_shelf_images(s, limit)
+
+    ids = _run(_go)
+    for iid in ids:
+        process_image.delay(iid, formats=["webp", "avif"])
+    return len(ids)
+
+
+async def find_cold_shelf_images(s: Any, limit: int) -> list[str]:
+    """Active images of live products that are missing any eager variant (WebP, and AVIF if on)."""
+    from app.modules.catalog.models import Product, ProductStatus
+    from app.modules.images.models import ProcessingStatus
+    from app.modules.images.service import UNUSABLE
+
+    settings = await load_image_settings(s)
+    cache = ImageCache(s, get_storage(), settings)
+    fmts = ["webp", "avif"] if settings.avif_enabled else ["webp"]
+    rows = (
+        await s.execute(
+            select(
+                ProductImage.id,
+                ProductImage.content_hash,
+                ProductImage.processing_status,
+                ProductImage.available_variants,
+            )
+            .join(Product, Product.id == ProductImage.product_id)
+            .where(
+                ProductImage.is_active.is_(True),
+                Product.status == ProductStatus.ACTIVE,
+                ProductImage.quality_status.not_in(UNUSABLE),
+                # In-flight work is left alone unless it looks stuck (queued an hour ago, never done).
+                or_(
+                    ProductImage.processing_status.not_in(
+                        (ProcessingStatus.PENDING, ProcessingStatus.PROCESSING)
+                    ),
+                    ProductImage.updated_at < func.now() - timedelta(hours=1),
+                ),
+            )
+            .order_by(ProductImage.is_primary.desc(), ProductImage.sort_order, ProductImage.id)
+        )
+    ).all()
+    cold: list[str] = []
+    chunk: list[tuple[str, list[str]]] = []
+
+    async def flush() -> None:
+        keys = [k for _, ks in chunk for k in ks]
+        missing = await cache.missing_shelf_keys(keys)
+        cold.extend(iid for iid, ks in chunk if any(k in missing for k in ks))
+        chunk.clear()
+
+    for r in rows:
+        if len(cold) >= limit:
+            break
+        if not r.content_hash:  # never processed
+            cold.append(str(r.id))
+            continue
+        # Only variants this image can have (never upscaled); none listed = all eager ones.
+        variants = [
+            v for v in settings.eager_variants if not r.available_variants or v in r.available_variants
+        ]
+        chunk.append((str(r.id), [cache_key(r.content_hash, v, settings, f) for v in variants for f in fmts]))
+        if len(chunk) >= 500:
+            await flush()
+    if chunk and len(cold) < limit:
+        await flush()
+    return cold[:limit]

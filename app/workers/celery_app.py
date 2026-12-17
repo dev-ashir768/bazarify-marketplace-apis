@@ -101,6 +101,11 @@ celery_app.conf.update(
             "task": "app.modules.search.tasks.reindex_all",
             "schedule": 24 * 3600.0,
         },
+        # Keep small/medium copies of every live product image ready (no full-size fallbacks).
+        "image-warm-shelf": {
+            "task": "app.modules.images.tasks.warm_shelf_images",
+            "schedule": 3600.0,
+        },
         # Re-check provider image URLs (conditional GET) for changes / expiry.
         "image-revalidate": {
             "task": "app.modules.images.tasks.revalidate_images",

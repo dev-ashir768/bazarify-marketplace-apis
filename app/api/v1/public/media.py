@@ -135,6 +135,25 @@ async def serve_image(image_id: uuid.UUID, variant: str, request: Request, sessi
 
     await record_hit(False)
     await _enqueue_once(img.id, chosen or variant, ["webp", "avif"] if want_avif else ["webp"])
+    # Any other ready copy (closest size first) beats a full-size original from the vendor's
+    # server. Short cache so the right size is picked up once it exists.
+    if img.content_hash:
+        box = settings.profiles.get(chosen or variant, 0)
+        others = sorted(
+            (n for n in settings.profiles if n != (chosen or variant)),
+            key=lambda n: abs(settings.profiles[n] - box),
+        )
+        cache = ImageCache(session, storage, settings)
+        for other in others:
+            for fmt in ["avif", "webp"] if want_avif else ["webp"]:
+                entry = await cache.lookup(img.content_hash, other, fmt)
+                path = storage.local_path(entry.key) if entry else None
+                if entry is not None and path is not None:
+                    return FileResponse(
+                        path,
+                        media_type=MEDIA_TYPES[fmt],
+                        headers={"Cache-Control": "public, max-age=300", **VARY},
+                    )
     if img.quality_status != QualityStatus.INACCESSIBLE and img.provider_image_url:
         # Original from the provider while we build the optimized copy. Not cached by browsers.
         return RedirectResponse(
