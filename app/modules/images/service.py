@@ -8,6 +8,7 @@ Heavy Pillow work runs in a thread so the event loop stays responsive.
 """
 
 import asyncio
+import hashlib
 import uuid
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime, timedelta
@@ -18,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
 from app.modules.catalog.models import Product, ProductOffer, ProductVariant
+from app.modules.images import enhance
 from app.modules.images.cache import ImageCache
 from app.modules.images.fetcher import FetchError, FetchResult, TooLargeError, fetch_image
 from app.modules.images.models import ProcessingStatus, ProductImage, QualityStatus
@@ -127,6 +129,8 @@ class ImagePipeline:
                 img.upgraded_url, fetched, info, decoded = better
                 log.info("image_upgraded", image_id=str(img.id), url=img.upgraded_url[:200])
 
+        info, decoded = await self._enhance(img, info, decoded)
+
         old_hash = img.content_hash
         img.source_etag, img.source_last_modified = fetched.etag, fetched.last_modified
         img.original_width, img.original_height = info.width, info.height
@@ -161,6 +165,31 @@ class ImagePipeline:
             await self.cache.invalidate_content(old_hash)  # source changed -> drop stale variants
         await self._mark_near_duplicate(img)
         return img
+
+    async def _enhance(
+        self, img: ProductImage, info: Inspection, decoded: Image.Image
+    ) -> tuple[Inspection, Image.Image]:
+        """Last resort for a still-too-small photo: upscale it 2x (see enhance.py).
+
+        The cache key follows the content hash, so the enhanced copy gets its own hash: variants made
+        from the tiny original are dropped and nothing stale is served."""
+        floor = self.settings.min_dimension_px
+        if (
+            info.quality_status != QualityStatus.LOW_RESOLUTION
+            or not enhance.available()
+            or not enhance.can_reach(info.width, info.height, floor)
+        ):
+            return info, decoded
+        bigger = await asyncio.to_thread(enhance.enhance_2x, decoded)
+        if bigger is None:
+            return info, decoded
+        note = f"enhanced 2x from {info.width}x{info.height}"
+        info.content_hash = hashlib.sha256(f"{info.content_hash}:edsr-x2".encode()).hexdigest()
+        info.width, info.height = bigger.size
+        info.quality_status = QualityStatus.APPROVED
+        info.quality_notes = [note]
+        log.info("image_enhanced", image_id=str(img.id), size=f"{info.width}x{info.height}")
+        return info, bigger
 
     async def _fetch(self, url: str, domains: list[str], conditional: ProductImage | None) -> FetchResult:
         return await fetch_image(

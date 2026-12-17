@@ -13,6 +13,10 @@ RUN useradd --system --uid 1001 --create-home app && mkdir -p /data/image-cache 
     && chown app /data/image-cache /data/review-images /data/banner-images
 WORKDIR /app
 COPY --from=builder --chown=app /app /app
+# AI upscaler for low-resolution photos (images/enhance.py): ~38 MB, pinned by checksum so a changed
+# file upstream fails the build instead of shipping. Without it the feature is simply off.
+ADD --chown=app --checksum=sha256:585623221baa070279a0d1e7e113a4c3faba0f318ca7fdd9a65d9afc0763d9b4 \
+    https://github.com/Saafke/EDSR_Tensorflow/raw/master/models/EDSR_x2.pb /app/models/EDSR_x2.pb
 # Gunicorn reads WEB_CONCURRENCY: workers ~= CPU cores of the VPS (each is one Python process).
 ENV WEB_CONCURRENCY=4
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 IMAGE_CACHE_DIR=/data/image-cache \

@@ -16,3 +16,6 @@ var/
 .mypy_cache/
 .ruff_cache/
 .coverage
+
+# AI model files (downloaded by the Dockerfile / scripts/download_models.sh)
+models/

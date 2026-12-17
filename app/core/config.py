@@ -135,6 +135,8 @@ class Settings(BaseSettings):
     image_min_dimension_px: int = 300  # below this (longest side) -> low_resolution
     image_blur_threshold: float = 25.0  # Laplacian variance below this -> blurry
     image_download_timeout_s: float = 20.0
+    image_enhance_enabled: bool = True
+    image_enhance_model_path: str = "models/EDSR_x2.pb"
     # Only for local development against http:// test servers. Never enable in production.
     image_allow_http: bool = False
     image_allow_private_ips: bool = False

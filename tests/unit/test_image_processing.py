@@ -201,3 +201,26 @@ async def test_fetch_size_limit_and_redirect_checks(no_dns: None) -> None:
         await fetch_image("https://cdn.test/missing.jpg", max_bytes=1000, **kw)  # type: ignore[arg-type]
     res = await fetch_image("https://cdn.test/same.jpg", max_bytes=1000, etag='"v1"', **kw)  # type: ignore[arg-type]
     assert res.not_modified
+
+
+def test_enhance_2x_doubles_size_and_keeps_transparency() -> None:
+    """The real EDSR model on a tiny image (skipped where the model file isn't downloaded)."""
+    from app.modules.images import enhance
+
+    if not enhance.available():
+        pytest.skip("models/EDSR_x2.pb not downloaded (scripts/download_models.sh)")
+    out = enhance.enhance_2x(noise_image(48, 40, seed=9))
+    assert out is not None and out.size == (96, 80) and out.mode == "RGB"
+    rgba = noise_image(48, 40, seed=9).convert("RGBA")
+    rgba.putalpha(Image.new("L", rgba.size, 128))
+    out = enhance.enhance_2x(rgba)
+    assert out is not None and out.mode == "RGBA" and out.getchannel("A").getextrema() == (128, 128)
+
+
+def test_enhance_only_when_it_can_reach_the_floor() -> None:
+    from app.modules.images import enhance
+
+    assert enhance.can_reach(250, 200, 300)  # 500 >= 300
+    assert enhance.can_reach(150, 100, 300)  # exactly 300
+    assert not enhance.can_reach(120, 100, 300)  # 240: still too small, don't bother
+    assert not enhance.can_reach(500, 500, 300)  # too big a source (slow, and not low-res anyway)

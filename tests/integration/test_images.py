@@ -30,13 +30,16 @@ class FakeCDN:
     def __init__(self) -> None:
         self.calls = 0
         self.mode = "ok"  # ok | changed | missing
+        self.size = 800
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         self.calls += 1
         if self.mode == "missing":
             return httpx.Response(404)
         seed = sum(req.url.path.encode()) + (999 if self.mode == "changed" else 0)
-        return httpx.Response(200, content=jpeg(800, 800, seed), headers={"content-type": "image/jpeg"})
+        return httpx.Response(
+            200, content=jpeg(self.size, self.size, seed), headers={"content-type": "image/jpeg"}
+        )
 
 
 @pytest.fixture
@@ -393,3 +396,47 @@ async def test_warm_shelf_finds_missing_copies(
         await s.execute(update(Product).where(Product.id == pid).values(status=ProductStatus.HIDDEN))
         await s.commit()
         assert str(img.id) not in await tasks.find_cold_shelf_images(s, 100_000)
+
+
+async def test_low_resolution_photo_is_enhanced_not_served_tiny(
+    sessionmaker: Any, env: dict[str, Any], client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 200 px vendor photo (below the 300 px floor) is upscaled 2x as a last resort: it becomes
+    approved, keeps the note, gets its own content hash and variants made from the bigger picture."""
+    from PIL import Image as PILImage
+
+    from app.modules.images import enhance
+
+    monkeypatch.setattr(enhance, "available", lambda: True)
+    monkeypatch.setattr(
+        enhance,
+        "enhance_2x",
+        lambda im: im.convert("RGB").resize((im.width * 2, im.height * 2), PILImage.Resampling.LANCZOS),
+    )
+    env["cdn"].size = 200
+    pid = await _product_with_images(sessionmaker, 700_030)
+    img = await _process(sessionmaker, env, pid)
+    assert img.quality_status == QualityStatus.APPROVED
+    assert (img.original_width, img.original_height) == (400, 400)
+    assert img.error_message == "enhanced 2x from 200x200"
+    served = await client.get(f"{API}/media/{img.id}/small")
+    assert served.status_code == 200
+    assert (
+        PILImage.open(io.BytesIO(served.content)).width == 300
+    )  # a full 300 px copy; the original had only 200
+
+    # Model missing (or feature off): the photo stays low resolution, exactly as before.
+    monkeypatch.setattr(enhance, "available", lambda: False)
+    pid2 = await _product_with_images(sessionmaker, 700_031)
+    plain = await _process(sessionmaker, env, pid2)
+    assert plain.quality_status == QualityStatus.LOW_RESOLUTION and (
+        plain.original_width,
+        plain.original_height,
+    ) == (200, 200)
+
+    # Too small to ever reach the floor even doubled (120 -> 240): left alone, not blown up.
+    monkeypatch.setattr(enhance, "available", lambda: True)
+    env["cdn"].size = 120
+    pid3 = await _product_with_images(sessionmaker, 700_032)
+    tiny = await _process(sessionmaker, env, pid3)
+    assert tiny.quality_status == QualityStatus.LOW_RESOLUTION and tiny.original_width == 120
