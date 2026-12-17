@@ -5837,6 +5837,32 @@
         "title": "PriceRange",
         "type": "object"
       },
+      "ProblemReason": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "count",
+          "hosts"
+        ],
+        "title": "ProblemReason",
+        "type": "object"
+      },
       "ProcessingStatus": {
         "enum": [
           "pending",
@@ -9824,6 +9850,69 @@
         ]
       }
     },
+    "/api/v1/admin/analytics/executive": {
+      "get": {
+        "description": "CEO dashboard in one call: KPIs vs the previous period, daily trend, funnel, categories,\ntop products, vendors, cities, shopper activity by hour, searches and catalog health.",
+        "operationId": "executive_api_v1_admin_analytics_executive_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Executive Api V1 Admin Analytics Executive Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Executive",
+        "tags": [
+          "admin: analytics"
+        ]
+      }
+    },
     "/api/v1/admin/analytics/images": {
       "get": {
         "operationId": "images_api_v1_admin_analytics_images_get",
@@ -11932,6 +12021,47 @@
           }
         ],
         "summary": "Cache Stats",
+        "tags": [
+          "admin: images"
+        ]
+      }
+    },
+    "/api/v1/admin/images/problems": {
+      "get": {
+        "description": "Why images are broken, grouped (e.g. \"HTTP 404\" x 14), so the fix is clear before opening any.",
+        "operationId": "image_problems_api_v1_admin_images_problems_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProblemReason"
+                  },
+                  "title": "Response Image Problems Api V1 Admin Images Problems Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error (any 4xx/5xx)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Image Problems",
         "tags": [
           "admin: images"
         ]

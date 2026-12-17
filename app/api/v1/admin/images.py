@@ -150,6 +150,35 @@ async def reprocess_images(data: BulkReprocessIn, _: CanManage, session: Session
     return {"queued": len(ids)}
 
 
+class ProblemReason(BaseModel):
+    reason: str  # the stored error text, shortened
+    count: int
+    hosts: list[str]  # where those images are hosted (top few)
+
+
+@router.get("/images/problems", response_model=list[ProblemReason])
+async def image_problems(_: CanRead, session: SessionDep) -> list[ProblemReason]:
+    """Why images are broken, grouped (e.g. "HTTP 404" x 14), so the fix is clear before opening any."""
+    reason = func.left(func.coalesce(ProductImage.error_message, "unknown"), 80)
+    host = func.split_part(func.split_part(ProductImage.provider_image_url, "/", 3), ":", 1)
+    rows = (
+        await session.execute(
+            select(
+                reason.label("reason"),
+                func.count().label("n"),
+                func.array_agg(func.distinct(host)).label("hosts"),
+            )
+            .where(ProductImage.is_active.is_(True), ProductImage.quality_status.in_(BROKEN_QUALITY))
+            .group_by(reason)
+            .order_by(func.count().desc())
+            .limit(12)
+        )
+    ).all()
+    return [
+        ProblemReason(reason=r.reason, count=r.n, hosts=sorted(h for h in r.hosts if h)[:3]) for r in rows
+    ]
+
+
 @router.get("/images", response_model=Page[ImageAdminOut])
 async def list_images(
     _: CanRead,

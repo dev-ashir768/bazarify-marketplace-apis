@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 import redis
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from app.core.config import get_settings
 from app.core.db import worker_sessionmaker
@@ -102,14 +102,25 @@ def revalidate_images(limit: int = 500) -> int:
     """Periodically re-check provider URLs (conditional GET) to catch changed/expired images."""
 
     async def _go(s: Any) -> list[uuid.UUID]:
-        from sqlalchemy import func, text
+        from sqlalchemy import text
+
+        from app.modules.images.models import ProcessingStatus
 
         cutoff = func.now() - text(f"interval '{REVALIDATE_AFTER_DAYS} days'")
         rows = await s.scalars(
             select(ProductImage.id)
             .where(
                 ProductImage.is_active.is_(True),
-                or_(ProductImage.last_checked_at.is_(None), ProductImage.last_checked_at < cutoff),
+                or_(
+                    ProductImage.last_checked_at.is_(None),
+                    ProductImage.last_checked_at < cutoff,
+                    # A failed download is often temporary (vendor timeout/5xx, a fixed link): retry daily
+                    # instead of waiting a week.
+                    and_(
+                        ProductImage.processing_status == ProcessingStatus.FAILED,
+                        ProductImage.updated_at < func.now() - timedelta(days=1),
+                    ),
+                ),
             )
             .order_by(ProductImage.last_checked_at.asc().nulls_first())
             .limit(limit)

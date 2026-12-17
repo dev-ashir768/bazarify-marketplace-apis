@@ -22,7 +22,21 @@ import httpx
 from app.core.config import get_settings
 
 MAX_REDIRECTS = 3
-ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp", "application/octet-stream"}
+# Vendors send more than JPEG/PNG/WebP (AVIF from modern CDNs, GIF/BMP from old catalogs). The content
+# type is only a first filter: the bytes are still checked by Pillow (header, size, integrity).
+ALLOWED_CONTENT_TYPES = {
+    "image/jpeg",
+    "image/jpg",
+    "image/pjpeg",
+    "image/png",
+    "image/webp",
+    "image/avif",
+    "image/gif",
+    "image/bmp",
+    "image/x-ms-bmp",
+    "application/octet-stream",
+    "binary/octet-stream",
+}
 
 
 class FetchError(Exception):
@@ -94,7 +108,10 @@ async def fetch_image(
     last_modified: str | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> FetchResult:
-    headers = {"User-Agent": "bazarify-images/1.0", "Accept": "image/webp,image/png,image/jpeg"}
+    headers = {
+        "User-Agent": "bazarify-images/1.0",
+        "Accept": "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8",
+    }
     if etag:
         headers["If-None-Match"] = etag
     if last_modified:

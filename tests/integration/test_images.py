@@ -258,8 +258,12 @@ async def test_admin_image_endpoints(
     ok = {"product_id": str(pid), "broken": "true"}
     assert (await client.get(f"{API}/admin/images", params=ok, headers=h)).json()["total"] == 0
     async with sessionmaker() as s:
-        (await s.get(ProductImage, img.id)).quality_status = QualityStatus.INACCESSIBLE  # type: ignore[union-attr]
+        row = await s.get(ProductImage, img.id)
+        row.quality_status, row.error_message = QualityStatus.INACCESSIBLE, "HTTP 404"  # type: ignore[union-attr]
         await s.commit()
+    reasons = (await client.get(f"{API}/admin/images/problems", headers=h)).json()
+    assert {"reason": "HTTP 404", "count": reasons[0]["count"], "hosts": reasons[0]["hosts"]} in reasons
+    assert any(r["reason"] == "HTTP 404" and r["count"] >= 1 and r["hosts"] for r in reasons)
     assert (await client.get(f"{API}/admin/images", params=ok, headers=h)).json()["total"] == 1
 
     stats = (await client.get(f"{API}/admin/images/cache/stats", headers=h)).json()

@@ -9,6 +9,7 @@ from app.modules.images.fetcher import BlockedURLError, FetchError, TooLargeErro
 from app.modules.images.models import QualityStatus
 from app.modules.images.processing import (
     InvalidImageError,
+    avif_supported,
     hamming,
     inspect,
     render_variant,
@@ -90,13 +91,36 @@ def test_exif_orientation_applied() -> None:
     [
         b"definitely not an image",
         jpeg(400, 400)[:500],  # truncated
-        encode(noise_image(50, 50), "GIF"),  # unsupported format
+        encode(noise_image(50, 50), "TIFF"),  # unsupported format
         jpeg(4100, 10),  # beyond max dimension: rejected from the header, before decoding
     ],
 )
 def test_invalid_inputs_rejected(data: bytes) -> None:
     with pytest.raises(InvalidImageError):
         inspect(data, S)
+
+
+@pytest.mark.parametrize("fmt", ["GIF", "BMP", "AVIF"])
+def test_other_vendor_formats_are_accepted(fmt: str) -> None:
+    """Vendors send AVIF/GIF/BMP too: they are read like any photo and re-encoded as WebP/AVIF."""
+    if fmt == "AVIF" and not avif_supported():
+        pytest.skip("Pillow built without AVIF")
+    img = noise_image(600, 600, seed=5, mode="RGB")
+    if fmt == "GIF":
+        img = img.convert("P")
+    info, decoded = inspect(encode(img, fmt), S)
+    assert info.format == fmt and (info.width, info.height) == (600, 600)
+    assert render_variant(decoded, "small", 300, 80, False).data[:4] == b"RIFF"  # WebP out
+
+
+def test_phone_jpeg_mpo_is_accepted() -> None:
+    """iPhone/Android ".jpg" files are MPO (a JPEG with extra frames), not plain JPEG."""
+    buf = io.BytesIO()
+    noise_image(400, 400, seed=6).save(
+        buf, format="MPO", save_all=True, append_images=[noise_image(400, 400, seed=7)]
+    )
+    info, _ = inspect(buf.getvalue(), S)
+    assert info.format == "MPO" and info.width == 400
 
 
 def test_input_size_limit() -> None:

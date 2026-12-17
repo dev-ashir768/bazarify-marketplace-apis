@@ -13,7 +13,8 @@ from PIL import Image, ImageFilter, ImageOps, ImageStat, UnidentifiedImageError
 from app.modules.images.models import QualityStatus
 from app.modules.images.settings import ImageSettings
 
-SUPPORTED_FORMATS = {"JPEG", "PNG", "WEBP"}
+# MPO is what phones save as ".jpg" (a JPEG plus extra frames); GIF/BMP are decoded to one frame.
+SUPPORTED_FORMATS = {"JPEG", "MPO", "PNG", "WEBP", "GIF", "BMP", "AVIF"}
 MAX_ASPECT_RATIO = 5.0  # longer side / shorter side; beyond this it's a banner, not a product photo
 
 
@@ -66,7 +67,7 @@ def _load(data: bytes, s: ImageSettings, target_box: int | None = None) -> Image
     """Fully decode (after header checks), verifying integrity and applying EXIF orientation."""
     _open_checked(data, s).verify()  # integrity check consumes the object
     img = _open_checked(data, s)
-    if target_box and img.format == "JPEG":
+    if target_box and img.format in ("JPEG", "MPO"):
         img.draft("RGB", (target_box, target_box))  # fast DCT downscale for huge JPEGs
     try:
         img.load()
