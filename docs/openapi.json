@@ -8781,6 +8781,13 @@
             "title": "Categories",
             "type": "array"
           },
+          "phrases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Phrases",
+            "type": "array"
+          },
           "products": {
             "items": {
               "$ref": "#/components/schemas/SuggestProduct"
@@ -8797,6 +8804,7 @@
           }
         },
         "required": [
+          "phrases",
           "products",
           "stores",
           "categories"

@@ -14,7 +14,7 @@ zero downtime).
 
 from typing import Any
 
-MAPPING_VERSION = 5  # v2: rating_avg, v3: rank_score, v4: stores, v5: store_names (no brand)
+MAPPING_VERSION = 6  # v2: rating_avg, v3: rank_score, v4: stores, v5: store_names, v6: stemming
 
 INDEX_SETTINGS: dict[str, Any] = {
     "number_of_shards": 1,
@@ -30,6 +30,12 @@ INDEX_SETTINGS: dict[str, Any] = {
                 "tokenizer": "standard",
                 "filter": ["lowercase", "asciifolding"],
             },
+            # Index side: words reduced to their stem ("bottles" -> "bottl").
+            "stemmed": {
+                "type": "custom",
+                "tokenizer": "standard",
+                "filter": ["lowercase", "asciifolding", "possessive_en", "light_stem_en"],
+            },
             "folded_shingle": {
                 "type": "custom",
                 "tokenizer": "standard",
@@ -38,6 +44,8 @@ INDEX_SETTINGS: dict[str, Any] = {
         },
         "filter": {
             "shingle_2_3": {"type": "shingle", "min_shingle_size": 2, "max_shingle_size": 3},
+            "possessive_en": {"type": "stemmer", "language": "possessive_english"},
+            "light_stem_en": {"type": "stemmer", "language": "light_english"},
         },
     },
 }
@@ -58,20 +66,20 @@ MAPPINGS: dict[str, Any] = {
         "slug": {"type": "keyword"},
         "title": {
             "type": "text",
-            "analyzer": "folded",
+            "analyzer": "stemmed",
             "fields": {
                 "prefix": {"type": "search_as_you_type", "analyzer": "folded"},
                 "shingles": {"type": "text", "analyzer": "folded_shingle"},  # "did you mean" phrases
                 "raw": {"type": "keyword", "normalizer": "lower_ascii", "ignore_above": 300},
             },
         },
-        "description": {"type": "text", "analyzer": "folded"},
+        "description": {"type": "text", "analyzer": "stemmed"},
         "category": {
             "properties": {
                 **_ref["properties"],
                 "path": {"type": "keyword"},
                 "ancestors": {"type": "keyword"},
-                "names": {"type": "text", "analyzer": "folded"},
+                "names": {"type": "text", "analyzer": "stemmed"},
             }
         },
         "codes": {"type": "keyword", "normalizer": "lower_ascii"},

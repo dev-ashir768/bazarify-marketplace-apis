@@ -20,6 +20,7 @@ from app.core.text import normalize_code
 SearchSort = Literal["relevance", "price_asc", "price_desc", "newest", "rating", "popularity"]
 Diversify = Literal["category"]
 MAX_WINDOW = 10_000
+PHRASE_POOL = 40
 SOURCE_FIELDS = [
     "id", "slug", "title", "category.id", "category.name", "category.slug", "category.path",
     "min_price", "max_price", "currency", "in_stock", "offer_count", "rating", "rating_avg", "review_count",
@@ -258,7 +259,7 @@ def build_search(p: SearchParams) -> dict[str, Any]:
 
 def build_suggest(prefix: str, size: int = 8) -> dict[str, Any]:
     return {
-        "size": size,
+        "size": max(size, PHRASE_POOL),  # extra titles are mined for phrase completions
         "_source": ["id", "slug", "title", "image_url"],
         "query": {
             "bool": {

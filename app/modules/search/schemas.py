@@ -67,6 +67,7 @@ class SuggestProduct(BaseModel):
 
 
 class SuggestResponse(BaseModel):
+    phrases: list[str]
     products: list[SuggestProduct]
-    stores: list[str]  # store names matching the prefix
+    stores: list[str]
     categories: list[str]

@@ -70,3 +70,32 @@ def test_filler_words_are_dropped_from_text_query() -> None:
     should = body["query"]["function_score"]["query"]["bool"]["must"][0]["bool"]["should"]
     assert should[2]["multi_match"]["query"] == "bottle kids"
     assert "description" not in should[2]["multi_match"]["fields"]
+
+
+def test_index_analyzers_only_use_defined_filters() -> None:
+    from app.modules.search.index import INDEX_SETTINGS, MAPPINGS
+
+    analysis = INDEX_SETTINGS["analysis"]
+    builtin = {"lowercase", "asciifolding"}
+    for name, analyzer in analysis["analyzer"].items():
+        for f in analyzer["filter"]:
+            assert f in builtin or f in analysis["filter"], f"{name} uses undefined filter {f}"
+    assert MAPPINGS["properties"]["title"]["analyzer"] == "stemmed"
+
+
+def test_phrase_suggestions_come_from_titles() -> None:
+    from app.modules.search.phrases import suggest_phrases
+
+    titles = [
+        "Prayer Mat for Kids with Sound",
+        "Foldable Prayer Mat for Kids",
+        "Prayer Mat Stand Wooden",
+        "Velvet Prayer Mats",
+        "Kids Toy Car",
+    ]
+    out = suggest_phrases("prayer ma", titles)
+    assert out[0] == "prayer mat"
+    assert "prayer mat for kids" in out and "prayer mat stand" in out
+    assert "prayer mats" in out
+    assert not any("toy" in p for p in out)
+    assert suggest_phrases("", titles) == []

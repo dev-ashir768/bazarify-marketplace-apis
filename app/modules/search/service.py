@@ -14,6 +14,7 @@ from app.modules.catalog.repository import CatalogRepository, ProductSort
 from app.modules.catalog.service import CatalogService
 from app.modules.search.client import products_alias
 from app.modules.search.diversify import interleave_round_robin
+from app.modules.search.phrases import suggest_phrases
 from app.modules.search.query import SearchParams, build_search, build_suggest
 from app.modules.search.schemas import (
     CategoryRef,
@@ -53,7 +54,9 @@ class SearchService:
         try:
             resp = await self.client.search(index=products_alias(), body=build_suggest(prefix, size))
         except UNAVAILABLE:
-            return SuggestResponse(products=[], stores=[], categories=[])
+            return SuggestResponse(products=[], stores=[], categories=[], phrases=[])
+        hits = resp["hits"]["hits"]
+        phrases = suggest_phrases(prefix, [h["_source"]["title"] for h in hits])
         products = [
             SuggestProduct(
                 id=h["_source"]["id"],
@@ -61,11 +64,12 @@ class SearchService:
                 title=h["_source"]["title"],
                 image_url=h["_source"].get("image_url"),
             )
-            for h in resp["hits"]["hits"]
+            for h in hits[:size]
         ]
         aggs = resp.get("aggregations", {})
         return SuggestResponse(
             products=products,
+            phrases=phrases,
             stores=[b["key"] for b in aggs.get("stores", {}).get("values", {}).get("buckets", [])],
             categories=[c["key"] for c in aggs.get("categories", {}).get("values", {}).get("buckets", [])],
         )
