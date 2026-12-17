@@ -216,3 +216,39 @@ async def test_orders_analytics(client: AsyncClient, admin_headers: dict[str, st
     assert (
         await client.get(f"{API}/admin/analytics/orders", params={"days": 0}, headers=admin_headers)
     ).status_code == 422
+
+
+async def test_executive_dashboard(
+    sessionmaker: Any, client: AsyncClient, admin_headers: dict[str, str]
+) -> None:
+    """One call for the CEO dashboard: KPIs with previous period, daily trend, funnel and panels."""
+    from app.modules.tracking.models import EventType, ProductEvent
+
+    pid = await _provider(sessionmaker, product_count=2, catalog_seed=975_000, id_prefix="EXE")
+    await _sync_and_normalize(sessionmaker, pid)
+    product = (await _products_for(sessionmaker, pid))[0]
+    who = f"exec-{uuid.uuid4().hex[:8]}"
+    async with sessionmaker() as s:
+        s.add_all(
+            [
+                ProductEvent(event_type=EventType.VIEW, product_id=product.id, session_id=who),
+                ProductEvent(event_type=EventType.ADD_TO_CART, product_id=product.id, session_id=who),
+            ]
+        )
+        await s.commit()
+
+    url = f"{API}/admin/analytics/executive"
+    data = (await client.get(url, headers=admin_headers, params={"days": 7})).json()
+    assert data["days"] == 7 and len(data["daily"]) == 7
+    assert {"gmv", "orders", "aov", "visitors", "conversion", "cancel_rate", "customers"} <= set(data["kpis"])
+    assert all({"value", "previous"} == set(v) for v in data["kpis"].values())
+    assert data["kpis"]["visitors"]["value"] >= 1
+    funnel = [f["value"] for f in data["funnel"]]
+    assert funnel[0] >= funnel[1] >= funnel[2] >= 1  # visited >= viewed >= carted
+    assert any(p["id"] == str(product.id) for p in data["top_products"])
+    assert sum(a["events"] for a in data["activity"]) >= 2
+    assert all(0 <= a["weekday"] <= 6 and 0 <= a["hour"] <= 23 for a in data["activity"])
+    assert data["catalog"]["live_products"] >= 1 and data["catalog"]["live_vendors"] >= 1
+    assert data["kpis"]["orders"]["value"] == sum(d["orders"] for d in data["daily"])
+    assert (await client.get(url, params={"days": 0}, headers=admin_headers)).status_code == 422
+    assert (await client.get(url)).status_code == 401

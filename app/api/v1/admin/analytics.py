@@ -4,6 +4,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query
 
 from app.core.deps import SessionDep, require_permission
+from app.modules.analytics.executive import ExecutiveDashboard
 from app.modules.analytics.service import AnalyticsService
 from app.modules.users.models import User
 
@@ -64,3 +65,12 @@ async def images(_: CanRead, session: SessionDep) -> dict[str, Any]:
 @router.get("/engagement")
 async def engagement(_: CanRead, session: SessionDep, days: Days = 14) -> list[dict[str, Any]]:
     return await AnalyticsService(session).engagement(days)
+
+
+@router.get("/executive")
+async def executive(
+    _: CanRead, session: SessionDep, days: Annotated[int, Query(ge=1, le=365)] = 30
+) -> dict[str, Any]:
+    """CEO dashboard in one call: KPIs vs the previous period, daily trend, funnel, categories,
+    top products, vendors, cities, shopper activity by hour, searches and catalog health."""
+    return await ExecutiveDashboard(session).build(days)
