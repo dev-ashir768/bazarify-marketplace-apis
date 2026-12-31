@@ -220,6 +220,7 @@ async def list_users(
     session: SessionDep,
     q: str | None = None,
     role: str | None = None,
+    is_active: bool | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> Page[AdminUserOut]:
@@ -229,6 +230,8 @@ async def list_users(
         query = query.where(or_(User.email.ilike(like), User.full_name.ilike(like)))
     if role:
         query = query.where(User.roles.any(Role.name == role))
+    if is_active is not None:
+        query = query.where(User.is_active.is_(is_active))
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = await session.scalars(query.order_by(User.created_at.desc()).limit(limit).offset(offset))
     return Page(items=[_user_out(u) for u in rows], total=total, limit=limit, offset=offset)
