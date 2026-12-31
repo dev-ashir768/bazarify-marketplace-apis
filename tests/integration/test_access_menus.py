@@ -246,5 +246,31 @@ async def test_staff_invite_sets_password_and_signs_in(
     assert (
         await client.post(f"{API}/admin/users", headers=lead_h, json=body)
     ).status_code == 403  # pm has orders:read
+
+    # Test is_active filter on users list
+    # Create some test users with different statuses
+    await _user(client, admin_headers, [viewer], is_active=False)
+    await _user(client, admin_headers, [viewer], is_active=True)
+
+    # Test listing all users (no filter)
+    response = await client.get(f"{API}/admin/users", headers=admin_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data["items"], list)
+    assert data["total"] >= 2  # Should include at least our test users
+
+    # Test filtering by is_active=True
+    response = await client.get(f"{API}/admin/users?is_active=true", headers=admin_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data["items"], list)
+    assert all(user["is_active"] for user in data["items"])
+
+    # Test filtering by is_active=False
+    response = await client.get(f"{API}/admin/users?is_active=false", headers=admin_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data["items"], list)
+    assert all(not user["is_active"] for user in data["items"])
     body["roles"] = ["super_admin"]
     assert (await client.post(f"{API}/admin/users", headers=lead_h, json=body)).status_code == 403
