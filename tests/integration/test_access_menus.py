@@ -246,31 +246,28 @@ async def test_staff_invite_sets_password_and_signs_in(
     assert (
         await client.post(f"{API}/admin/users", headers=lead_h, json=body)
     ).status_code == 403  # pm has orders:read
-
-    # Test is_active filter on users list
-    # Create some test users with different statuses
-    await _user(client, admin_headers, [viewer], is_active=False)
-    await _user(client, admin_headers, [viewer], is_active=True)
-
-    # Test listing all users (no filter)
-    response = await client.get(f"{API}/admin/users", headers=admin_headers)
-    assert response.status_code == 200
-    data = response.json()
-    assert isinstance(data["items"], list)
-    assert data["total"] >= 2  # Should include at least our test users
-
-    # Test filtering by is_active=True
-    response = await client.get(f"{API}/admin/users?is_active=true", headers=admin_headers)
-    assert response.status_code == 200
-    data = response.json()
-    assert isinstance(data["items"], list)
-    assert all(user["is_active"] for user in data["items"])
-
-    # Test filtering by is_active=False
-    response = await client.get(f"{API}/admin/users?is_active=false", headers=admin_headers)
-    assert response.status_code == 200
-    data = response.json()
-    assert isinstance(data["items"], list)
-    assert all(not user["is_active"] for user in data["items"])
     body["roles"] = ["super_admin"]
     assert (await client.post(f"{API}/admin/users", headers=lead_h, json=body)).status_code == 403
+
+
+async def test_users_list_filters_by_is_active(client: AsyncClient, admin_headers: dict[str, str]) -> None:
+    _, role = await _role(client, admin_headers, ["orders:read"])  # unique role scopes the list
+    active_id, _ = await _user(client, admin_headers, [role])
+    off_id, _ = await _user(client, admin_headers, [role])
+    r = await client.patch(f"{API}/admin/users/{off_id}", headers=admin_headers, json={"is_active": False})
+    assert r.status_code == 200, r.text
+
+    async def ids(query: str) -> tuple[set[str], list[bool]]:
+        resp = await client.get(f"{API}/admin/users?role={role}{query}", headers=admin_headers)
+        assert resp.status_code == 200, resp.text
+        items = resp.json()["items"]
+        return {u["id"] for u in items}, [u["is_active"] for u in items]
+
+    everyone, _ = await ids("")
+    assert everyone == {active_id, off_id}
+
+    on_ids, on_flags = await ids("&is_active=true")
+    assert active_id in on_ids and off_id not in on_ids and all(on_flags)
+
+    off_ids, off_flags = await ids("&is_active=false")
+    assert off_id in off_ids and active_id not in off_ids and not any(off_flags)
